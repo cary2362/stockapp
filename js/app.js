@@ -413,7 +413,8 @@ function viewRecords() {
 }
 
 /* ---------- 月報表 ---------- */
-const METRICS = [['pnl', '已實現損益'], ['ret', '報酬率'], ['buy', '買進投入'], ['sell', '賣出回收'], ['cost', '手續費＋稅']];
+// [代碼, 完整名稱, 手機上的短名稱]
+const METRICS = [['pnl', '已實現損益', '損益'], ['ret', '報酬率', '報酬率'], ['buy', '買進投入', '買進'], ['sell', '賣出回收', '賣出'], ['cost', '手續費＋稅', '費用']];
 function monthlyStats(year) {
   const out = Array.from({ length: 12 }, () => ({ pnl: 0, basis: 0, buy: 0, sell: 0, fee: 0, tax: 0, n: 0 }));
   S.calc.rows.forEach(r => {
@@ -443,9 +444,9 @@ function viewReport() {
     <div class="card">
       <div class="filters" style="justify-content:space-between">
         <h2 style="margin:0">各月${esc(mname)}</h2>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <div class="repctl">
           <select data-rep="year" aria-label="年度">${yopts}</select>
-          <div class="seg" role="group" aria-label="指標">${METRICS.map(([k, l]) => `<button type="button" data-metric="${k}" aria-pressed="${k === S.rep.metric}">${l}</button>`).join('')}</div>
+          <div class="seg" role="group" aria-label="指標">${METRICS.map(([k, l, sh]) => `<button type="button" data-metric="${k}" aria-pressed="${k === S.rep.metric}" aria-label="${l}"><span class="lg">${l}</span><span class="sh" aria-hidden="true">${sh}</span></button>`).join('')}</div>
         </div>
       </div>
       <div class="chart-wrap" id="chartWrap">${barChart(st)}<div class="tip" id="tip"></div></div>

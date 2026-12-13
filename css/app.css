@@ -80,6 +80,8 @@ html.theming *, html.theming *::before, html.theming *::after {
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; }
+/* 不讓整頁左右滑動（有東西太寬時，只在它自己的框裡捲動） */
+html, body { overflow-x: hidden; overflow-x: clip; max-width: 100%; }
 body {
   background: var(--bg); color: var(--text);
   font: 15px/1.5 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
@@ -182,6 +184,9 @@ tbody tr:hover td { background: color-mix(in srgb, var(--text) 3%, transparent);
 .pill.sell { background: var(--sell-bg); color: var(--sell-ink); }
 .actions { text-align: right; }
 .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
+.filters > * { min-width: 0; max-width: 100%; }
+.repctl { display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.seg .sh { display: none; }
 select, input[type=text], input[type=number], input[type=date], textarea {
   background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0;
   transition: border-color .15s, box-shadow .15s;
@@ -349,6 +354,13 @@ textarea.csv { width: 100%; min-height: 110px; font: 13px/1.4 ui-monospace, Menl
   .tiles { grid-template-columns: 1fr 1fr; gap: 10px; }
   .tile .v { font-size: 19px; }
   .sbar { grid-template-columns: 96px 1fr 84px; padding: 7px 4px; }
+  /* 月報表、損益曲線的切換按鈕：手機上撐滿一整列、平均分配，用短名稱 */
+  .card .filters .seg, .repctl { width: 100%; }
+  .card .filters .seg { display: flex; }
+  .card .filters .seg button { flex: 1 1 0; min-width: 0; padding: 7px 2px; }
+  .seg .lg { display: none; }
+  .seg .sh { display: inline; }
+  .repctl select { flex: none; }
   /* 交易明細：手機改用卡片清單 */
   .records .ttable { display: none; }
   .records .tlist { display: block; }
