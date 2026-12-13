@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>股票帳</title>
+  <meta name="description" content="台股交易記帳：手續費自動計算、已實現損益、報酬率、股票水位、持有時間，離線記帳與雲端同步">
+  <meta name="theme-color" content="#f4f4f2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="gate" class="gate">
+  <div class="gate-card">
+    <div class="brand-mark big" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 4 8-8" /><path d="M15 8h5v5" /></svg></div>
+    <h1>股票帳</h1>
+    <p id="gateMsg">讀取中…</p>
+    <button class="btn primary" id="signinBtn" hidden>使用 Google 帳號登入</button>
+  </div>
+</div>
+
+<header class="top">
+  <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 4 8-8" /><path d="M15 8h5v5" /></svg></span><h1>股票帳</h1></div>
+  <nav class="tabs" role="tablist" id="tabs">
+    <span class="tab-ink" id="tabInk" aria-hidden="true"></span>
+    <button class="tab" role="tab" data-view="overview"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span class="tl">總覽</span></button>
+    <button class="tab" role="tab" data-view="records"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3"/></svg><span class="tl">交易明細</span></button>
+    <button class="tab" role="tab" data-view="report"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span class="tl">月報表</span></button>
+    <button class="tab" role="tab" data-view="hold"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="tl">持有時間</span></button>
+    <button class="tab" role="tab" data-view="settings"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="tl">設定</span></button>
+  </nav>
+  <span class="sync" id="sync" title=""></span>
+  <button class="btn primary add" id="addBtn"><span aria-hidden="true">＋</span><span class="add-l"> 新增交易</span></button>
+</header>
+
+<main id="main"></main>
+
+<div class="overlay" id="overlay" hidden>
+  <form class="modal" id="form" autocomplete="off">
+    <div class="grab" aria-hidden="true"></div>
+    <h2 id="formTitle">新增交易</h2>
+    <div class="typeseg" id="typeseg">
+      <label class="buy"><input type="radio" name="type" value="普通買進" checked>普通買進</label>
+      <label class="buy"><input type="radio" name="type" value="定期定額買進">定期定額</label>
+      <label class="sell"><input type="radio" name="type" value="普通賣出">普通賣出</label>
+    </div>
+    <div class="grid2">
+      <div class="field"><label for="fDate">交易日期</label><input type="date" id="fDate" required></div>
+      <div class="field" style="position:relative"><label for="fCode">股票代碼</label><input type="text" id="fCode" required placeholder="代碼或名稱" autocomplete="off"><div class="sugg" id="sugg" hidden></div></div>
+    </div>
+    <div class="field"><label for="fName">名稱（自動帶入，可改）</label><input type="text" id="fName" placeholder="例如 元大台灣50"></div>
+    <div class="grid2">
+      <div class="field"><label for="fPrice">價格</label><input type="number" id="fPrice" step="any" min="0" required inputmode="decimal"></div>
+      <div class="field"><label for="fQty">數量（股）</label><input type="number" id="fQty" step="1" min="1" required inputmode="numeric"></div>
+    </div>
+    <div class="grid2">
+      <div class="field"><label for="fFee">手續費（自動，可改）</label><input type="number" id="fFee" step="any" min="0" inputmode="decimal"></div>
+      <div class="field"><label for="fTax">證交稅（自動，可改）</label><input type="number" id="fTax" step="any" min="0" inputmode="decimal"></div>
+    </div>
+    <div id="pnlBox" class="collapse" hidden>
+      <div class="field"><label for="fPnl">損益（手動輸入；留空＝系統自動算）</label><input type="number" id="fPnl" step="any" inputmode="decimal" placeholder="例如 27363 或 -4028"></div>
+      <div class="field"><label for="fCostPx">不知道損益？輸入當初的買進均價，自動換算（沒含當初的買進手續費）</label><input type="number" id="fCostPx" step="any" min="0" inputmode="decimal"></div>
+    </div>
+    <div class="field"><label for="fNote">備註</label><input type="text" id="fNote"></div>
+    <div class="preview" id="preview"></div>
+    <div class="row-end">
+      <button type="button" class="btn danger grow" id="delBtn" hidden>刪除</button>
+      <button type="button" class="btn" id="cancelBtn">取消</button>
+      <button type="button" class="btn" id="saveNextBtn">儲存並繼續</button>
+      <button type="submit" class="btn primary" id="saveBtn">儲存</button>
+    </div>
+  </form>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

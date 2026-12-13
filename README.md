@@ -1,0 +1,54 @@
+# 股票帳 v2（PWA + Firebase）
+
+台股交易記帳網頁 App：手續費／證交稅自動計算、平均成本或先進先出、已實現損益與報酬率、股票水位、持有時間、月報表、Excel 匯入、備份。
+可在三星手機「加到主畫面」當 App 使用，沒網路也能記帳，連線後自動同步。
+
+## 檔案
+
+| 路徑 | 用途 |
+|---|---|
+| `index.html`, `css/`, `js/`, `icons/`, `manifest.webmanifest`, `sw.js` | App 本體（放上 GitHub Pages 的就是這些） |
+| `js/config.js` | **Firebase 設定填這裡**（`null` = 本機模式） |
+| `js/calc.js` | 手續費、損益、報酬率的計算規則 |
+| `js/io.js` | 匯入（舊版試算表、券商 Excel/CSV、備份）與備份下載 |
+| `firestore.rules` | 資料庫安全規則（貼到 Firebase 主控台） |
+| `migration/` | 從舊版 Google 試算表下載的資料（**不會**上傳 GitHub） |
+| `legacy-gas/` | 舊版 GAS 程式（**不會**上傳 GitHub） |
+| `serve.ps1` | 本機測試：`.\serve.ps1` 後開 http://localhost:5173 |
+
+## 一、設定 Firebase（新專案 stockapp，約 10 分鐘）
+
+1. https://console.firebase.google.com →「建立專案」→ 名稱 `stockapp` → Google Analytics 關掉。
+2. **Authentication** →「開始使用」→「登入方式」→ 啟用 **Google** → 選支援電子郵件 → 儲存。
+3. **Firestore Database** →「建立資料庫」→ 位置 `asia-east1 (台灣)` →「以正式版模式啟動」。
+   建好後到「規則」分頁，把 `firestore.rules` 的內容整個貼上 →「發布」。
+4. 齒輪「專案設定」→ 下方「你的應用程式」→ `</>`（網頁）→ 暱稱 `stockapp`，**不用**勾 Hosting → 註冊。
+   把畫面上 `const firebaseConfig = { ... }` 整段複製給 Claude。
+5. 「Authentication → 設定 → 授權網域」新增 `cary2362.github.io`。
+
+## 二、放上 GitHub Pages
+
+在 Claude 這邊說「發佈」，會建立 repo `stockapp`、推上去並開啟 Pages：
+`https://cary2362.github.io/stockapp/`
+
+## 三、搬舊資料
+
+1. 打開舊版股票帳的 Google 試算表 →「檔案 → 下載 → Microsoft Excel (.xlsx)」，存到 `migration/`。
+2. 在電腦開啟新網址 → Google 登入 →「設定」→「匯入資料 → 選擇檔案」→ 選剛剛的 .xlsx。
+3. 會顯示「偵測到舊版股票帳試算表」→ 勾「一併套用設定」→ 匯入。重複匯入不會變兩份。
+
+## 四、裝到手機
+
+Chrome / Samsung Internet 開網址 → 選單 →「加到主畫面／安裝應用程式」。
+
+## 更新網站
+
+改完 commit + push；並把 `sw.js` 的 `CACHE` 版本號 +1，手機才會拿到新版。
+
+## 和舊版的差異
+
+- 同一天的交易用 `seq` 記住輸入順序（舊版靠試算表列順序），先買後賣才不會算錯。
+- 債券 ETF（00 開頭、B 結尾）證交稅預設 0（目前免徵），可在設定調整。
+- 新增：報酬率（每筆賣出、每檔股票、每月、全年、持有區段）、勝率、備份下載／還原。
+- 修正：股票水位超過 100% 時警戒線位置、手機轉向時圖表重畫。
+- 介面：手機底部分頁列、新增交易從底部滑出、交易明細改卡片清單（新的在上）、數字與圖表進場動畫（系統設定「減少動態效果」時自動關閉）。

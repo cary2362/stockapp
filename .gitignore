@@ -1,0 +1,5 @@
+# 個人資料與舊版程式，不要上傳到公開的 GitHub
+migration/
+legacy-gas/
+
+.claude/
