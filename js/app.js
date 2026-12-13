@@ -632,7 +632,10 @@ function viewSettings() {
     <div class="card">
       <h2>外觀</h2>
       <div class="themepick" role="group" aria-label="外觀">${['auto', 'light', 'dark'].map(k => `<button type="button" data-theme-pick="${k}" aria-pressed="${k === cur}"><span class="sw" aria-hidden="true">${THEME_SWATCH[k]}</span>${THEMES[k]}</button>`).join('')}</div>
-      <div class="hint" style="margin-top:10px">「跟隨系統」會跟著手機的深色模式自動切換；選淺色或深色就固定不變。右上角的按鈕也可以快速切換。這個選擇只存在這台裝置。</div>
+      <div class="hint" style="margin-top:10px">「跟隨系統」會跟著手機的深色模式自動切換；選淺色或深色就固定不變。右上角的按鈕也可以快速切換。</div>
+      <h2 style="margin-top:18px">風格</h2>
+      <div class="themepick stylepick" role="group" aria-label="風格">${Object.keys(STYLES).map(k => `<button type="button" data-style-pick="${k}" aria-pressed="${k === getStyle()}"><span class="sw" aria-hidden="true">${STYLE_SWATCH[k]}</span>${STYLES[k]}</button>`).join('')}</div>
+      <div class="hint" style="margin-top:10px">玻璃：iOS 風格的半透明毛玻璃；經典：實色卡片，比較省電。外觀和風格只存在這台裝置。</div>
     </div>
     <div class="card">
       <h2>帳號與同步</h2>
@@ -852,7 +855,7 @@ function applyTheme(t, animate) {
   if (animate && !reduced()) { root.classList.add('theming'); clearTimeout(themeT); themeT = setTimeout(() => root.classList.remove('theming'), 420); }
   if (t === 'auto') { localStorage.removeItem('stockapp:theme'); root.removeAttribute('data-theme'); }
   else { localStorage.setItem('stockapp:theme', t); root.setAttribute('data-theme', t); }
-  F('themeColor').setAttribute('content', isDark() ? '#121211' : '#f4f4f2');   // 手機瀏覽器上方狀態列的顏色
+  setBarColor();
   const b = F('themeBtn');
   b.innerHTML = THEME_ICON[t];
   b.title = `外觀：${THEMES[t]}（點一下切換）`; b.setAttribute('aria-label', b.title);
@@ -863,8 +866,29 @@ F('themeBtn').addEventListener('click', () => {
   applyTheme(next, true);
   toast('外觀：' + THEMES[next] + (next === 'auto' ? `（目前${sysDark.matches ? '深色' : '淺色'}）` : ''));
 });
+// 風格（玻璃／經典）
+const STYLES = { glass: '玻璃', classic: '經典' };
+const STYLE_SWATCH = {
+  glass: '<i style="background:radial-gradient(circle at 20% 20%,#9db4ff,transparent 60%),radial-gradient(circle at 90% 90%,#f7a8d0,transparent 60%),#e8ecf8;display:grid;place-items:center"><b style="width:60%;height:55%;border-radius:6px;background:rgba(255,255,255,.55);border:1px solid #fff"></b></i>',
+  classic: '<i style="background:#f4f4f2;display:grid;place-items:center"><b style="width:60%;height:55%;border-radius:6px;background:#fcfcfb;border:1px solid #e4e3df"></b></i>',
+};
+function getStyle() { return localStorage.getItem('stockapp:style') === 'classic' ? 'classic' : 'glass'; }
+// 手機瀏覽器上方狀態列的顏色
+function setBarColor() {
+  const g = getStyle() === 'glass', d = isDark();
+  F('themeColor').setAttribute('content', g ? (d ? '#0d1020' : '#eef0f6') : (d ? '#121211' : '#f4f4f2'));
+}
+function applyStyle(v, animate) {
+  const root = document.documentElement;
+  if (animate && !reduced()) { root.classList.add('theming'); clearTimeout(themeT); themeT = setTimeout(() => root.classList.remove('theming'), 420); }
+  localStorage.setItem('stockapp:style', v);
+  root.setAttribute('data-style', v);
+  setBarColor();
+  document.querySelectorAll('[data-style-pick]').forEach(x => x.setAttribute('aria-pressed', x.dataset.stylePick === v));
+}
 sysDark.addEventListener('change', () => { if (getTheme() === 'auto') applyTheme('auto', true); });
 applyTheme(getTheme(), false);
+applyStyle(getStyle(), false);
 
 /* ---------- 事件 ---------- */
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b && b.dataset.view !== S.view) go(b.dataset.view); });
@@ -922,6 +946,7 @@ $('#delBtn').addEventListener('click', () => {
 const main = $('#main');
 main.addEventListener('click', async e => {
   const tp = e.target.closest('[data-theme-pick]'); if (tp) return applyTheme(tp.dataset.themePick, true);
+  const sp = e.target.closest('[data-style-pick]'); if (sp) return applyStyle(sp.dataset.stylePick, true);
   const ed = e.target.closest('[data-edit]'); if (ed) return openForm(ed.dataset.edit);
   const gt = e.target.closest('[data-goto]'); if (gt) return go(gt.dataset.goto);
   const rg = e.target.closest('[data-range]'); if (rg) { S.cum.range = rg.dataset.range; S.anim = true; return render(); }

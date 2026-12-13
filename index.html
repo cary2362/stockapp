@@ -11,8 +11,10 @@
     (function () {
       var t = localStorage.getItem('stockapp:theme');
       var dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+      var glass = localStorage.getItem('stockapp:style') !== 'classic';
       if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
-      document.getElementById('themeColor').setAttribute('content', dark ? '#121211' : '#f4f4f2');
+      document.documentElement.setAttribute('data-style', glass ? 'glass' : 'classic');
+      document.getElementById('themeColor').setAttribute('content', glass ? (dark ? '#0d1020' : '#eef0f6') : (dark ? '#121211' : '#f4f4f2'));
     })();
   </script>
   <meta name="mobile-web-app-capable" content="yes">
