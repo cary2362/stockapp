@@ -569,8 +569,8 @@ function viewHold() {
       const x1 = X(dayNum(c.start)), x2 = X(dayNum(c.end || nowStr)), w = Math.max(x2 - x1, 5);
       const lab = fmtDur(c.days) + (c.open ? ' · 持有中' : '');
       g += `<rect class="hseg" style="animation-delay:${Math.min(i * 0.04, 0.6).toFixed(2)}s;cursor:pointer" data-k="${k}" x="${x1}" y="${cy - 9}" width="${w}" height="18" rx="5" fill="${periodColor(c)}" tabindex="0" role="img" aria-label="${esc(gr.code)} 持有 ${esc(lab)}"/>`;
-      if (w >= 92) g += `<text x="${x1 + 8}" y="${cy + 4}" font-size="11.5" fill="#fff" font-weight="600" pointer-events="none">${lab}</text>`;
-      else if (w >= 46) g += `<text x="${x1 + 6}" y="${cy + 4}" font-size="11" fill="#fff" font-weight="600" pointer-events="none">${fmtDur(c.days)}</text>`;
+      if (w >= 92) g += `<text x="${x1 + 8}" y="${cy + 4}" font-size="11.5" fill="var(--on-bar)" font-weight="600" pointer-events="none">${lab}</text>`;
+      else if (w >= 46) g += `<text x="${x1 + 6}" y="${cy + 4}" font-size="11" fill="var(--on-bar)" font-weight="600" pointer-events="none">${fmtDur(c.days)}</text>`;
       else if (x2 + 56 < W) g += `<text x="${x2 + 6}" y="${cy + 4}" font-size="11" fill="var(--text-2)" pointer-events="none">${fmtDur(c.days)}</text>`;
       else g += `<text x="${x1 - 6}" y="${cy + 4}" text-anchor="end" font-size="11" fill="var(--text-2)" pointer-events="none">${fmtDur(c.days)}</text>`;
     });
@@ -626,8 +626,13 @@ function bindHold() {
 /* ---------- 設定／匯入／備份 ---------- */
 function viewSettings() {
   const s = S.settings, u = St.status.user;
-  const wd = waterData();
+  const wd = waterData(), cur = getTheme();
   return `
+    <div class="card">
+      <h2>外觀</h2>
+      <div class="themepick" role="group" aria-label="外觀">${['auto', 'light', 'dark'].map(k => `<button type="button" data-theme-pick="${k}" aria-pressed="${k === cur}"><span class="sw" aria-hidden="true">${THEME_SWATCH[k]}</span>${THEMES[k]}</button>`).join('')}</div>
+      <div class="hint" style="margin-top:10px">「跟隨系統」會跟著手機的深色模式自動切換；選淺色或深色就固定不變。右上角的按鈕也可以快速切換。這個選擇只存在這台裝置。</div>
+    </div>
     <div class="card">
       <h2>帳號與同步</h2>
       ${St.status.mode === 'local'
@@ -824,6 +829,42 @@ function saveForm(keepOpen) {
   scheduleRender();
 }
 
+/* ---------- 外觀（深淺色） ---------- */
+const THEMES = { auto: '跟隨系統', light: '淺色', dark: '深色' };
+const THEME_ICON = {
+  auto: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>',
+  light: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M2.5 12h2M19.5 12h2M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>',
+  dark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.6 6.6 0 0 0 9.7 9.7z"/></svg>',
+};
+// 設定頁的預覽小色塊（刻意寫死兩種主題的顏色，才看得出差別）
+const THEME_SWATCH = {
+  auto: '<i style="background:#f4f4f2"></i><i style="background:#121211"></i>',
+  light: '<i style="background:#f4f4f2"></i><i style="background:#fcfcfb;border-left:6px solid #2a78d6"></i>',
+  dark: '<i style="background:#121211"></i><i style="background:#1a1a19;border-left:6px solid #3987e5"></i>',
+};
+const sysDark = matchMedia('(prefers-color-scheme: dark)');
+function getTheme() { const t = localStorage.getItem('stockapp:theme'); return t === 'light' || t === 'dark' ? t : 'auto'; }
+const isDark = () => { const t = getTheme(); return t === 'dark' || (t === 'auto' && sysDark.matches); };
+let themeT;
+function applyTheme(t, animate) {
+  const root = document.documentElement;
+  if (animate && !reduced()) { root.classList.add('theming'); clearTimeout(themeT); themeT = setTimeout(() => root.classList.remove('theming'), 420); }
+  if (t === 'auto') { localStorage.removeItem('stockapp:theme'); root.removeAttribute('data-theme'); }
+  else { localStorage.setItem('stockapp:theme', t); root.setAttribute('data-theme', t); }
+  F('themeColor').setAttribute('content', isDark() ? '#121211' : '#f4f4f2');   // 手機瀏覽器上方狀態列的顏色
+  const b = F('themeBtn');
+  b.innerHTML = THEME_ICON[t];
+  b.title = `外觀：${THEMES[t]}（點一下切換）`; b.setAttribute('aria-label', b.title);
+  document.querySelectorAll('[data-theme-pick]').forEach(x => x.setAttribute('aria-pressed', x.dataset.themePick === t));
+}
+F('themeBtn').addEventListener('click', () => {
+  const order = ['auto', 'light', 'dark'], next = order[(order.indexOf(getTheme()) + 1) % 3];
+  applyTheme(next, true);
+  toast('外觀：' + THEMES[next] + (next === 'auto' ? `（目前${sysDark.matches ? '深色' : '淺色'}）` : ''));
+});
+sysDark.addEventListener('change', () => { if (getTheme() === 'auto') applyTheme('auto', true); });
+applyTheme(getTheme(), false);
+
 /* ---------- 事件 ---------- */
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b && b.dataset.view !== S.view) go(b.dataset.view); });
 $('#addBtn').addEventListener('click', () => openForm());
@@ -879,6 +920,7 @@ $('#delBtn').addEventListener('click', () => {
 
 const main = $('#main');
 main.addEventListener('click', async e => {
+  const tp = e.target.closest('[data-theme-pick]'); if (tp) return applyTheme(tp.dataset.themePick, true);
   const ed = e.target.closest('[data-edit]'); if (ed) return openForm(ed.dataset.edit);
   const gt = e.target.closest('[data-goto]'); if (gt) return go(gt.dataset.goto);
   const rg = e.target.closest('[data-range]'); if (rg) { S.cum.range = rg.dataset.range; S.anim = true; return render(); }

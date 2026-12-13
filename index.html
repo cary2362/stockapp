@@ -5,8 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>股票帳</title>
   <meta name="description" content="台股交易記帳：手續費自動計算、已實現損益、報酬率、股票水位、持有時間，離線記帳與雲端同步">
-  <meta name="theme-color" content="#f4f4f2" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" id="themeColor" content="#f4f4f2">
+  <script>
+    // 在畫面出現前就套用上次選的外觀，避免先閃一下錯的顏色
+    (function () {
+      var t = localStorage.getItem('stockapp:theme');
+      var dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+      if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      document.getElementById('themeColor').setAttribute('content', dark ? '#121211' : '#f4f4f2');
+    })();
+  </script>
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -34,6 +42,7 @@
     <button class="tab" role="tab" data-view="settings"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="tl">設定</span></button>
   </nav>
   <span class="sync" id="sync" title=""></span>
+  <button type="button" class="iconbtn" id="themeBtn" aria-label="切換外觀"></button>
   <button class="btn primary add" id="addBtn"><span aria-hidden="true">＋</span><span class="add-l"> 新增交易</span></button>
 </header>
 
