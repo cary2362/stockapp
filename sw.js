@@ -1,7 +1,7 @@
 // Service Worker：讓 App 離線也能開啟
-// - 自己網站的檔案：網路優先（有網路就拿最新版），離線時用快取
+// - 自己網站的檔案：網路優先（每次向伺服器確認最新版，不吃瀏覽器 10 分鐘快取），離線時用快取
 // - Firebase SDK、Excel 讀取元件（網址含版本號，不會變）：快取優先
-const CACHE = 'stockapp-v2.2.0';
+const CACHE = 'stockapp-v2.2.1';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest',
   './js/app.js', './js/store.js', './js/config.js', './js/calc.js', './js/io.js',
@@ -40,7 +40,7 @@ self.addEventListener('fetch', (e) => {
 
   if (url.origin === self.location.origin) {
     e.respondWith(
-      fetch(req).then(res => {
+      fetch(req, { cache: 'no-cache' }).then(res => {
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
         return res;
       }).catch(() => caches.match(req, { ignoreSearch: true }).then(hit => hit || caches.match('./index.html'))),

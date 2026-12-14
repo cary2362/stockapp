@@ -43,7 +43,7 @@ Chrome / Samsung Internet 開網址 → 選單 →「加到主畫面／安裝應
 
 ## 更新網站
 
-改完 commit + push；並把 `sw.js` 的 `CACHE` 版本號 +1，手機才會拿到新版。
+改完 commit + push；並把 `sw.js` 的 `CACHE` 版本號和 `index.html` 裡 `app.css?v=`、`app.js?v=` 的版本號一起 +1，手機和電腦才不會新舊檔案混用。
 
 ## 和舊版的差異
 
