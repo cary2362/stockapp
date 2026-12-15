@@ -123,7 +123,7 @@ svg { overflow: visible; }
 .tab .ti { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .tab[aria-selected="true"] { color: var(--accent); font-weight: 600; }
 .tab-ink { position: absolute; z-index: 0; top: 0; height: 100%; left: 0; width: 0; border-radius: 9px;
-  background: color-mix(in srgb, var(--accent) 13%, transparent); transition: transform .38s var(--ease), width .38s var(--ease); }
+  background: color-mix(in srgb, var(--accent) 13%, transparent); transition: transform .45s cubic-bezier(.34,1.4,.64,1), width .45s cubic-bezier(.34,1.4,.64,1); }
 .sync { width: 9px; height: 9px; border-radius: 50%; background: var(--text-3); flex: none; transition: background .3s; }
 .sync.ok { background: var(--ok); }
 .sync.pending { background: var(--pending); animation: pulse 1.2s infinite; }
@@ -348,6 +348,7 @@ textarea.csv { width: 100%; min-height: 110px; font: 13px/1.4 ui-monospace, Menl
   .tab { flex: 1; flex-direction: column; gap: 2px; padding: 6px 2px; border-radius: 12px; font-size: 11px; min-width: 0; }
   .tab .ti { width: 22px; height: 22px; transition: transform .3s var(--spring); }
   .tab[aria-selected="true"] .ti { transform: translateY(-1px) scale(1.08); }
+  .tab:active .ti { transform: scale(.86); }
   .tab-ink { top: 5px; height: calc(100% - 10px - env(safe-area-inset-bottom)); border-radius: 12px; }
   .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
   .hero .big { font-size: 30px; }
