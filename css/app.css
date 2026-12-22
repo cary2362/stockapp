@@ -441,6 +441,8 @@ button.item:active, button.row-btn:active { background: var(--press); transition
   .tiles { grid-template-columns: 1fr 1fr; gap: 10px; }
   .tile .v { font-size: 19px; }
   .sbar { grid-template-columns: 96px 1fr 84px; padding: 7px 4px; }
+  .wlegend :is(th, td) { padding: 8px 5px; }
+  .wlegend td:nth-child(2) { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }      /* 股名太長就換行，別把「佔總資金」擠出畫面 */
   /* 月報表、損益曲線的切換按鈕：手機上撐滿一整列、平均分配，用短名稱 */
   .card .filters .seg { width: 100%; }
   .card .filters .seg { display: flex; }

@@ -11,6 +11,7 @@
 | `js/config.js` | **Firebase 設定填這裡**（`null` = 本機模式） |
 | `js/calc.js` | 手續費、損益、報酬率的計算規則 |
 | `js/io.js` | 匯入（舊版試算表、券商 Excel/CSV、備份）與備份下載 |
+| `data/stocks.json` | 股票代碼→名稱對照表（證交所、櫃買中心公開資料；上市、上櫃、興櫃、ETF） |
 | `firestore.rules` | 資料庫安全規則（貼到 Firebase 主控台） |
 | `migration/` | 從舊版 Google 試算表下載的資料（**不會**上傳 GitHub） |
 | `legacy-gas/` | 舊版 GAS 程式（**不會**上傳 GitHub） |

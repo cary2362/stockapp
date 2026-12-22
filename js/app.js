@@ -20,7 +20,7 @@ const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FMT = { int, signed, pct: v => pct(v) };
 const counter = (v, fmt) => `<span data-count="${v}" data-fmt="${fmt}">${FMT[fmt](v)}</span>`;
 
-const VERSION = '2.3.1';                    // 和 sw.js、index.html 的版本號一起改
+const VERSION = '2.4.0';                    // 和 sw.js、index.html 的版本號一起改
 const VIEWS = ['overview', 'records', 'report', 'hold', 'settings'];   // 順序＝分頁列的順序，決定換頁往哪邊滑
 const svg = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ICON = {
@@ -49,12 +49,21 @@ function toast(msg, { err = false, action = '', onAction = null } = {}) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, action ? 6000 : err ? 5000 : 2200);
 }
 
+/* ---------- 股名對照表（上市、上櫃、興櫃、ETF；資料在 data/stocks.json） ---------- */
+let NAMES = {};
+fetch('data/stocks.json').then(r => r.json()).then(d => { NAMES = d.names || {}; if (St.status.ready) refresh(); }).catch(() => {});   // 讀不到也沒關係，股名可以自己填
+// 自己記過的名稱優先，沒有才用對照表
+const nameFor = code => codeNames()[code] || NAMES[code] || '';
+
 /* ---------- 資料 ---------- */
 function refresh() {
   S.trades = St.all('trades');
   S.settings = { ...DEF, ...(St.get('settings', 'main') || {}) };
   delete S.settings.id; delete S.settings.createdAt; delete S.settings.updatedAt;
   S.calc = compute(S.trades, S.settings.method);
+  // 沒填股名的交易（例如匯入的）只在顯示時補上，不改存檔的資料
+  Object.values(S.calc.pos).forEach(p => { if (!p.name) p.name = NAMES[p.code] || ''; });
+  S.calc.rows.forEach(r => { if (!r.name) r.name = S.calc.pos[r.code].name; });
   updateSync();
   scheduleRender();
 }
@@ -405,13 +414,12 @@ const slash = d => d.replace(/-/g, '/');
 const shortDay = d => (d.slice(0, 4) === today().slice(0, 4) ? '' : d.slice(0, 4) + '/') + Number(d.slice(5, 7)) + '/' + Number(d.slice(8, 10));
 const weekday = d => '日一二三四五六'[new Date(dayNum(d) * 864e5).getUTCDay()];
 function months() { return [...new Set(S.calc.rows.map(r => r.date.slice(0, 7)))].sort(); }
-const nameOf = r => r.name || (S.calc.pos[r.code] || {}).name || '';      // 匯入時沒填股名的，用同一檔其他筆的名稱
 // 一筆交易（手機清單用；整列都可以點）
 function itemHtml(r, withDate) {
   const [ch, cls] = TYPE_ICO[r.type] || ['?', ''];
   return `<button type="button" class="item" data-edit="${esc(r.id)}" data-row="${esc(r.id)}">
     <span class="tico ${cls}" title="${esc(r.type)}">${ch}</span>
-    <span class="mid"><span class="title">${withDate ? slash(r.date) : `${esc(r.code)} ${esc(nameOf(r))}`}</span>
+    <span class="mid"><span class="title">${withDate ? slash(r.date) : `${esc(r.code)} ${esc(r.name)}`}</span>
       <span class="sub"><span>${num2(r.price)} × ${int(r.qty)} 股</span><span>費 ${int(r.fee + r.tax)}</span>${r.note ? `<span>${esc(r.note)}</span>` : ''}</span></span>
     <span class="right"><span class="a ${pnlCls(r.pnl)}">${r.warn ? '<span class="pw">⚠ 補損益</span>' : r.pnl != null ? signed(r.pnl) + (r.manual ? ' <span class="muted">✎</span>' : '') : num2(r.cash)}</span>
       <span class="t">${r.ret != null ? pct(r.ret) : isSell(r.type) ? '' : '現金流'}</span></span></button>`;
@@ -420,7 +428,7 @@ function recRows() {
   const { month, type } = S.f, q = S.f.q.trim().toLowerCase();
   return S.calc.rows.filter(r => (!month || r.date.startsWith(month))
     && (type === 'warn' ? r.warn : !type || r.type === type)
-    && (!q || [r.code, nameOf(r), r.note].some(v => String(v || '').toLowerCase().includes(q)))).reverse();   // 新的在上面
+    && (!q || [r.code, r.name, r.note].some(v => String(v || '').toLowerCase().includes(q)))).reverse();   // 新的在上面
 }
 // 搜尋時自動改看全部月份，清掉關鍵字再回到原本的月份
 function setSearch(q) {
@@ -460,7 +468,7 @@ function recList() {
     <div class="card scroll only-wide" style="padding:4px 8px"><table>
       <thead><tr><th>股票</th><th>交易類型</th><th>交易日期</th><th class="num">價格</th><th class="num">數量</th><th class="num">手續費</th><th class="num">證交稅</th><th class="num">總投入現金流</th><th class="num">損益／報酬率</th><th></th></tr></thead>
       <tbody>${rows.map(r => `<tr data-row="${esc(r.id)}">
-        <td>${esc(r.code)} ${esc(nameOf(r))}</td>
+        <td>${esc(r.code)} ${esc(r.name)}</td>
         <td><span class="pill ${(TYPE_ICO[r.type] || [])[1] || ''}">${esc(r.type)}</span></td>
         <td>${esc(slash(r.date))}</td>
         <td class="num">${num2(r.price)}</td>
@@ -945,7 +953,10 @@ function openForm(id) {
   $('#saveNextBtn').hidden = !!t;
   document.querySelector(`input[name=type][value="${t ? t.type : '普通買進'}"]`).checked = true;
   F('fDate').value = t ? t.date : (S.lastDate || today());
-  F('fCode').value = t ? t.code : ''; F('fName').value = t ? t.name : '';
+  F('fCode').value = t ? t.code : '';
+  const known = t ? nameFor(t.code) : '';
+  F('fName').value = t ? t.name || known : '';
+  if (F('fName').value === known) S.autoName = known;      // 名稱不是自己改過的，換代碼時就跟著換
   F('fPrice').value = t ? t.price : ''; F('fQty').value = t ? t.qty : '';
   F('fFee').value = t ? t.fee : ''; F('fTax').value = t ? t.tax : ''; F('fNote').value = t ? t.note : '';
   F('fPnl').value = t && t.pnlManual != null ? t.pnlManual : ''; F('fCostPx').value = '';
@@ -1083,7 +1094,7 @@ $('#saveNextBtn').addEventListener('click', () => saveForm(true));
 $('#typeseg').addEventListener('change', () => updatePreview(true));
 // 名稱：只在「空的」或「還是上次自動帶入的」時才跟著代碼換，手動打的名稱不會被蓋掉
 function syncName() {
-  const n = codeNames()[F('fCode').value.trim().toUpperCase()] || '';
+  const n = nameFor(F('fCode').value.trim().toUpperCase());
   const cur = F('fName').value;
   if (!cur || cur === S.autoName) { F('fName').value = n; S.autoName = n; }
 }
@@ -1092,12 +1103,23 @@ function knownStocks() {
   S.calc.rows.forEach(r => { last[r.code] = r.date; });
   return Object.keys(names).sort((a, b) => last[a] < last[b] ? 1 : last[a] > last[b] ? -1 : 0).map(c => ({ code: c, name: names[c] }));
 }
+const norm = s => String(s).toUpperCase().replace(/臺/g, '台');
+// 建議清單：自己買賣過的排前面，再從對照表找（代碼開頭、名稱開頭、名稱包含）
+function findStocks(raw) {
+  const q = norm(raw), own = knownStocks();
+  if (!q) return own.slice(0, 8);
+  const has = x => x.code.startsWith(q) || norm(x.name).includes(q);
+  const mine = own.filter(has), seen = new Set(mine.map(x => x.code));
+  if (q.length < 2) return mine.slice(0, 8);
+  const rank = x => (x.code.startsWith(q) ? 0 : norm(x.name).startsWith(q) ? 1 : 2);
+  const rest = Object.entries(NAMES).map(([code, name]) => ({ code, name })).filter(x => !seen.has(x.code) && has(x))
+    .sort((a, b) => rank(a) - rank(b) || (rank(a) ? a.name.length - b.name.length : 0) || (a.code < b.code ? -1 : 1));
+  return mine.concat(rest).slice(0, 20);
+}
 function showSugg() {
-  const box = $('#sugg'), raw = F('fCode').value.trim(), q = raw.toUpperCase();
-  let list = knownStocks();
-  if (q) list = list.filter(x => x.code.startsWith(q) || x.name.includes(raw));
-  list = list.slice(0, 8);
-  if (!list.length || (list.length === 1 && list[0].code === q)) { box.hidden = true; return; }
+  const box = $('#sugg'), raw = F('fCode').value.trim();
+  const list = nameFor(raw.toUpperCase()) ? [] : findStocks(raw);      // 代碼已經打完整，就不用再列
+  if (!list.length) { box.hidden = true; return; }
   box.innerHTML = list.map(x => `<button type="button" data-code="${esc(x.code)}" data-name="${esc(x.name)}"><span>${esc(x.code)}</span><small>${esc(x.name)}</small></button>`).join('');
   box.hidden = false;
 }
@@ -1108,7 +1130,12 @@ function pickStock(code, name) {
 F('fCode').addEventListener('input', () => { syncName(); showSugg(); updatePreview(true); });
 F('fCode').addEventListener('focus', showSugg);
 F('fCode').addEventListener('click', showSugg);
-F('fCode').addEventListener('change', () => { syncName(); updatePreview(true); });
+F('fCode').addEventListener('change', () => {
+  const q = norm(F('fCode').value.trim());               // 直接打完整股名（例如 台積電）也認得，換成代碼
+  const hit = q && !nameFor(q) && [...knownStocks(), ...Object.entries(NAMES).map(([code, name]) => ({ code, name }))].find(x => norm(x.name) === q);
+  if (hit) F('fCode').value = hit.code;
+  syncName(); updatePreview(true);
+});
 $('#sugg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) pickStock(b.dataset.code, b.dataset.name); });
 F('form').addEventListener('focusin', e => { if (e.target.id !== 'fCode' && !e.target.closest('#sugg')) $('#sugg').hidden = true; });
 document.addEventListener('click', e => { if (!e.target.closest('#sugg') && e.target.id !== 'fCode') $('#sugg').hidden = true; });
