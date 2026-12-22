@@ -21,7 +21,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="css/app.css?v=2.2.2">
+  <link rel="stylesheet" href="css/app.css?v=2.3.0">
 </head>
 <body>
 <div id="gate" class="gate">
@@ -43,15 +43,15 @@
     <button class="tab" role="tab" data-view="hold"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="tl">持有時間</span></button>
     <button class="tab" role="tab" data-view="settings"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="tl">設定</span></button>
   </nav>
-  <span class="sync" id="sync" title=""></span>
+  <span class="sync" id="sync" role="status"><i></i><span></span></span>
   <button type="button" class="iconbtn" id="themeBtn" aria-label="切換外觀"></button>
-  <button class="btn primary add" id="addBtn"><span aria-hidden="true">＋</span><span class="add-l"> 新增交易</span></button>
+  <button class="btn primary add" id="addBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>新增交易</span></button>
 </header>
 
 <main id="main"></main>
 
 <div class="overlay" id="overlay" hidden>
-  <form class="modal" id="form" autocomplete="off">
+  <form class="modal" id="form" autocomplete="off" role="dialog" aria-modal="true" aria-labelledby="formTitle">
     <div class="grab" aria-hidden="true"></div>
     <h2 id="formTitle">新增交易</h2>
     <div class="typeseg" id="typeseg">
@@ -78,7 +78,7 @@
     </div>
     <div class="field"><label for="fNote">備註</label><input type="text" id="fNote"></div>
     <div class="preview" id="preview"></div>
-    <div class="row-end">
+    <div class="row-end foot">
       <button type="button" class="btn danger grow" id="delBtn" hidden>刪除</button>
       <button type="button" class="btn" id="cancelBtn">取消</button>
       <button type="button" class="btn" id="saveNextBtn">儲存並繼續</button>
@@ -86,8 +86,16 @@
     </div>
   </form>
 </div>
+<!-- 設定的各個子頁（費用、水位、匯入）從底部滑出 -->
+<div class="overlay" id="panel" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
+    <div class="grab" aria-hidden="true"></div>
+    <h2><span id="panelTitle"></span><button type="button" class="iconbtn" data-act="closePanel" aria-label="關閉"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></h2>
+    <div id="panelBody"></div>
+  </div>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script type="module" src="js/app.js?v=2.2.2"></script>
+<script type="module" src="js/app.js?v=2.3.0"></script>
 </body>
 </html>

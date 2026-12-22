@@ -20,21 +20,33 @@ const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FMT = { int, signed, pct: v => pct(v) };
 const counter = (v, fmt) => `<span data-count="${v}" data-fmt="${fmt}">${FMT[fmt](v)}</span>`;
 
+const VERSION = '2.3.0';                    // 和 sw.js、index.html 的版本號一起改
+const VIEWS = ['overview', 'records', 'report', 'hold', 'settings'];   // 順序＝分頁列的順序，決定換頁往哪邊滑
+const svg = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  search: svg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'),
+  cal: svg('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
+  down: svg('<path d="M6 9l6 6 6-6"/>'),
+  chev: svg('<path d="M9 6l6 6-6 6"/>'),
+};
+
 const S = {
   trades: [], settings: { ...DEF }, calc: { rows: [], pos: {} },
-  view: localStorage.getItem('stockapp:view') || 'overview',
-  f: { month: null, code: '', type: '' },
+  view: VIEWS.includes(localStorage.getItem('stockapp:view')) ? localStorage.getItem('stockapp:view') : 'overview',
+  f: { month: null, type: '', q: '', keepMonth: null },
   rep: { year: null, metric: 'pnl' },
   cum: { range: 'all' }, sel: null,
   editing: null, feeTouched: false, autoName: '', importRows: null, lastDate: null, flashId: null,
-  anim: true,
+  anim: 'page',          // 下一次繪製要播的動畫：'page' 整頁進場、'chart' 只播圖表、'' 不播
 };
 
 let toastTimer;
-function toast(msg, err) {
+function toast(msg, { err = false, action = '', onAction = null } = {}) {
   const t = $('#toast'); t.hidden = true; void t.offsetWidth;
-  t.textContent = msg; t.className = 'toast' + (err ? ' err' : ''); t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, err ? 5000 : 2200);
+  t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button">${esc(action)}</button>` : ''}`;
+  t.className = 'toast' + (err ? ' err' : ''); t.hidden = false;
+  if (action) t.querySelector('button').onclick = () => { t.hidden = true; onAction(); };
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, action ? 6000 : err ? 5000 : 2200);
 }
 
 /* ---------- 資料 ---------- */
@@ -48,9 +60,11 @@ function refresh() {
 }
 function updateSync() {
   const el = $('#sync'), st = St.status;
-  const k = st.mode === 'local' ? 'off' : !st.online ? 'off' : st.pending ? 'pending' : 'ok';
-  el.className = 'sync ' + k;
-  el.title = st.mode === 'local' ? '本機模式（資料只存在這台裝置）' : !st.online ? '離線中：記帳會先存在手機，連線後自動上傳' : st.pending ? '同步中…' : '已同步到雲端';
+  const [k, label, title] = st.mode === 'local' ? ['off', '本機', '本機模式（資料只存在這台裝置）']
+    : !st.online ? ['off', '離線', '離線中：記帳會先存在手機，連線後自動上傳']
+      : st.pending ? ['pending', '上傳中', '同步中…'] : ['ok', '已同步', '已同步到雲端'];
+  el.className = 'sync ' + k; el.title = title;
+  if (el.lastElementChild.textContent !== label) el.lastElementChild.textContent = label;
 }
 const tradeFields = t => ({ date: t.date, code: t.code, name: t.name, type: t.type, price: t.price, qty: t.qty, fee: t.fee, tax: t.tax, note: t.note, pnlManual: t.pnlManual });
 function addTrades(list) {
@@ -62,27 +76,52 @@ function deleteTrade(id) { St.remove('trades', id); }
 function saveSettings(s) { St.put('settings', { ...(St.get('settings', 'main') || {}), ...s, id: 'main' }); }
 
 /* ---------- 繪製 ---------- */
-let rafId = 0;
+let rafId = 0, lastHtml = null;
 function scheduleRender() { if (!rafId) rafId = requestAnimationFrame(() => { rafId = 0; render(); }); }
 function go(view) {
-  S.view = view; S.anim = true; S.flashId = null; localStorage.setItem('stockapp:view', view);
-  render(); window.scrollTo({ top: 0 });
+  const dir = Math.sign(VIEWS.indexOf(view) - VIEWS.indexOf(S.view));
+  if (view !== 'records') endSearch();
+  S.view = view; S.anim = 'page'; S.flashId = null; localStorage.setItem('stockapp:view', view);
+  render(dir); window.scrollTo(0, 0);
 }
-function render() {
-  if (!St.status.ready) { $('#main').innerHTML = skeleton(); return; }
-  document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', b.dataset.view === S.view));
-  moveInk();
+const VIEW_FN = { overview: () => viewOverview(), records: () => viewRecords(), report: () => viewReport(), hold: () => viewHold(), settings: () => viewSettings() };
+// dir：換分頁的方向（1＝往右邊的分頁、-1＝往左、0＝同一頁更新）
+function render(dir = 0) {
   const m = $('#main');
-  const html = S.view === 'overview' ? viewOverview() : S.view === 'records' ? viewRecords() : S.view === 'report' ? viewReport()
-    : S.view === 'hold' ? viewHold() : viewSettings();
-  m.className = (S.anim && !reduced() ? 'anim ' : '') + S.view;
-  m.innerHTML = html;
-  if (S.view === 'overview') bindCum();
-  if (S.view === 'report') bindChart();
-  if (S.view === 'hold') bindHold();
-  if (S.anim && !reduced()) countUp(m);
+  if (!St.status.ready) { m.innerHTML = skeleton(); lastHtml = null; return; }
+  document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', b.dataset.view === S.view));
+  document.body.dataset.view = S.view;
+  moveInk();
+  const still = reduced(), anim = still ? '' : S.anim, slide = dir && !still;
+  S.anim = '';
+  if (S.view === 'records' && !anim && !dir && $('#recList')) paintRecords();      // 只換清單，搜尋框不會被打斷
+  else {
+    const html = VIEW_FN[S.view]();
+    if (anim || dir || html !== lastHtml) {          // 內容沒變就不重畫（例如只有同步狀態改變）
+      if (slide) leavePage(m, dir);
+      m.className = `${S.view}${anim ? ' anim' : ''}${anim === 'page' && !slide ? ' enter' : ''}${slide ? ' slide' : ''}`;
+      m.style.setProperty('--sx', dir * 32 + 'px');
+      m.innerHTML = lastHtml = html;
+      if (S.view === 'overview') bindCum();
+      if (S.view === 'report') bindChart();
+      if (S.view === 'hold') bindHold();
+      if (anim === 'page') countUp(m);
+    }
+  }
   if (S.flashId) { const r = m.querySelectorAll(`[data-row="${CSS.escape(S.flashId)}"]`); if (r.length) { r.forEach(x => x.classList.add('flash')); S.flashId = null; } }
-  S.anim = false;
+}
+// 換分頁時，把舊內容搬到一個暫時的圖層，往反方向滑出去再移除
+function leavePage(m, dir) {
+  const r = m.getBoundingClientRect(), g = document.createElement('div');
+  g.className = 'ghost ' + [...m.classList].filter(c => !['anim', 'enter', 'slide'].includes(c)).join(' ');
+  g.setAttribute('aria-hidden', 'true');
+  g.style.cssText = `top:${r.top}px;left:${r.left}px;width:${r.width}px`;
+  g.append(...m.childNodes);
+  g.querySelectorAll('[id]:not(linearGradient)').forEach(x => x.removeAttribute('id'));
+  document.querySelectorAll('.ghost').forEach(x => x.remove());
+  document.body.append(g);
+  g.animate([{ transform: 'none', opacity: 1 }, { transform: `translateX(${-16 * dir}px)`, opacity: 0 }], { duration: 140, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' })
+    .finished.catch(() => {}).then(() => g.remove());
 }
 function skeleton() {
   return `<div class="sk" style="height:118px;margin-bottom:16px"></div>
@@ -159,7 +198,7 @@ function etfChecks() {
   const names = codeNames(), saved = String(S.settings.waterEtf || '').split(',').map(x => x.trim()).filter(Boolean);
   const codes = [...new Set([...Object.keys(names).filter(isEtf), ...saved])].sort();
   if (!codes.length) return '<div class="hint">還沒有 ETF 的交易紀錄。記錄之後，這裡就會列出來讓你勾選。</div>';
-  return codes.map(c => `<label class="hint" style="display:block;margin:3px 0"><input type="checkbox" class="etfck" value="${esc(c)}"${saved.includes(c) ? ' checked' : ''}> ${esc(c)} ${esc(names[c] || '')}</label>`).join('');
+  return codes.map(c => `<label class="check"><input type="checkbox" class="etfck" value="${esc(c)}"${saved.includes(c) ? ' checked' : ''}><span>${esc(c)} ${esc(names[c] || '')}</span></label>`).join('');
 }
 function waterData(inclList) {
   const s = S.settings, cap = Number(s.capital) || 0;
@@ -179,9 +218,9 @@ function waterCard() {
   const w = waterData();
   if (!(w.cap > 0)) {
     return `<div class="card water"><h2>股票水位（不含 ETF）</h2>
-      <div class="hint" style="margin-bottom:10px">水位＝目前持股成本 ÷ 總資金，看你有多少比例的錢已經放在股票上。先到「設定」填一次「操作本金」（拿來操作個股的資金，不含 ETF 的錢），這裡就會出現比例圖。</div>
+      <div class="hint" style="margin-bottom:10px">水位＝目前持股成本 ÷ 總資金，看你有多少比例的錢已經放在股票上。先填一次「操作本金」（拿來操作個股的資金，不含 ETF 的錢），這裡就會出現比例圖。</div>
       <div class="sub" style="margin:0 0 12px">目前系統算出的持股成本（個股${w.incl.length ? '＋' + esc(w.incl.join('、')) : ''}）：<b>${int(w.holdCost)}</b>${w.holds.length ? '（' + w.holds.map(h => esc(h.code)).join('、') + '）' : ''}</div>
-      <button class="btn primary" data-goto="settings">前往設定</button></div>`;
+      <button type="button" class="btn primary" data-panel="water">填寫操作本金</button></div>`;
   }
   const over = w.warn > 0 && w.pct != null && w.pct >= w.warn;
   const MAX = 8, shown = w.holds.slice(0, MAX), rest = w.holds.slice(MAX);
@@ -222,17 +261,17 @@ function viewOverview() {
   const cc = cumChart();
   if (!rows.length) {
     return `<div class="hero"><div class="k">歡迎使用股票帳</div><div class="big" style="font-size:22px;margin:6px 0 10px">還沒有任何交易</div>
-      <div class="chips"><span class="chip">按「＋」新增第一筆</span><span class="chip">或到「設定」匯入舊資料</span></div></div>
-      <div class="card"><button class="btn primary" data-goto="settings">匯入舊版試算表 / Excel</button></div>`;
+      <div class="chips"><span class="tag">按「＋ 新增交易」記第一筆</span><span class="tag">或到「設定」匯入舊資料</span></div></div>
+      <div class="card"><button type="button" class="btn primary" data-panel="import">匯入舊版試算表 / Excel</button></div>`;
   }
   return `
-    ${warns ? `<div class="banner">有 ${warns} 筆賣出找不到足夠的買進紀錄（可能是很久以前買的沒記錄），這幾筆的損益先不計算。到「交易明細」點黃色的「⚠ 補損益」，手動輸入損益就會算進去。</div>` : ''}
+    ${warns ? `<button type="button" class="banner" data-act="warns"><span><b>${warns} 筆賣出還沒算出損益</b><small>找不到足夠的買進紀錄（可能是很久以前買的沒記錄），點一下補上</small></span>${ICON.chev}</button>` : ''}
     <div class="hero">
       <div class="k">累計已實現損益</div>
       <div class="big">${counter(all.pnl, 'signed')}</div>
       <div class="chips">
-        <span class="chip">報酬率 ${counter(all.ret, 'pct')}</span>
-        <span class="chip">賣出 ${all.n} 筆・勝率 ${all.n ? Math.round(all.win / all.n * 100) + '%' : '–'}</span>
+        <span class="tag">報酬率 ${counter(all.ret, 'pct')}</span>
+        <span class="tag">賣出 ${all.n} 筆・勝率 ${all.n ? Math.round(all.win / all.n * 100) + '%' : '–'}</span>
       </div>
     </div>
     <div class="tiles">
@@ -332,7 +371,7 @@ function stockBars() {
     if (isSell(r.type)) { o.sells++; o.pnl += r.pnl || 0; if (r.basis > 0) o.basis += r.basis; if (r.warn) o.unk++; }
   });
   const list = Object.values(by).filter(o => o.sells > 0).sort((a, b) => b.pnl - a.pnl);
-  if (!list.length) return `<div class="empty">還沒有賣出紀錄。按右上角「＋」新增交易，或到「設定」匯入 Excel。</div>`;
+  if (!list.length) return `<div class="empty">還沒有賣出紀錄。按「＋ 新增交易」開始記，或到「設定」匯入 Excel。</div>`;
   const maxPos = Math.max(0, ...list.map(o => o.pnl)), maxNeg = Math.max(0, ...list.map(o => -o.pnl)), tot = (maxPos + maxNeg) || 1;
   const zero = maxNeg / tot * 100;
   return list.map((o, i) => {
@@ -347,11 +386,12 @@ function stockBars() {
   }).join('');
 }
 function stockDetail(code) {
-  const rows = S.calc.rows.filter(r => r.code === code);
-  return `<div class="detail scroll"><table>
+  const rows = S.calc.rows.filter(r => r.code === code).reverse();
+  return `<div class="detail only-phone">${rows.map(r => itemHtml(r, true)).join('')}</div>
+    <div class="detail scroll only-wide"><table>
     <thead><tr><th>日期</th><th>類型</th><th class="num">價格</th><th class="num">數量</th><th class="num">損益</th><th class="num">報酬率</th><th></th></tr></thead>
-    <tbody>${rows.map(r => `<tr><td>${esc(r.date.replace(/-/g, '/'))}</td>
-      <td><span class="pill ${isSell(r.type) ? 'sell' : 'buy'}">${esc(r.type.replace('普通', ''))}</span></td>
+    <tbody>${rows.map(r => `<tr><td>${esc(slash(r.date))}</td>
+      <td><span class="pill ${(TYPE_ICO[r.type] || [])[1] || ''}">${esc(r.type.replace('普通', ''))}</span></td>
       <td class="num">${num2(r.price)}</td><td class="num">${int(r.qty)}</td>
       <td class="num ${pnlCls(r.pnl)}">${r.warn ? '⚠ 未計算' : (r.pnl == null ? '' : signed(r.pnl) + (r.manual ? ' ✎' : ''))}</td>
       <td class="num ${pnlCls(r.ret)}">${r.ret == null ? '' : pct(r.ret)}</td>
@@ -359,57 +399,93 @@ function stockDetail(code) {
 }
 
 /* ---------- 交易明細 ---------- */
+const TYPE_ICO = { 普通買進: ['買', 'buy'], 定期定額買進: ['定', 'dca'], 普通賣出: ['賣', 'sell'] };
+const TYPE_CHIPS = [['', '全部'], ['普通買進', '買進'], ['定期定額買進', '定期定額'], ['普通賣出', '賣出']];
+const slash = d => d.replace(/-/g, '/');
+const shortDay = d => (d.slice(0, 4) === today().slice(0, 4) ? '' : d.slice(0, 4) + '/') + Number(d.slice(5, 7)) + '/' + Number(d.slice(8, 10));
+const weekday = d => '日一二三四五六'[new Date(dayNum(d) * 864e5).getUTCDay()];
 function months() { return [...new Set(S.calc.rows.map(r => r.date.slice(0, 7)))].sort(); }
-function viewRecords() {
-  const ms = months();
-  if (S.f.month === null) S.f.month = ms.length ? ms[ms.length - 1] : '';
-  const codes = Object.keys(codeNames()).sort();
-  const rows = S.calc.rows.filter(r =>
-    (!S.f.month || r.date.startsWith(S.f.month)) && (!S.f.code || r.code === S.f.code) && (!S.f.type || r.type === S.f.type)).reverse();   // 新的在上面
+const nameOf = r => r.name || (S.calc.pos[r.code] || {}).name || '';      // 匯入時沒填股名的，用同一檔其他筆的名稱
+// 一筆交易（手機清單用；整列都可以點）
+function itemHtml(r, withDate) {
+  const [ch, cls] = TYPE_ICO[r.type] || ['?', ''];
+  return `<button type="button" class="item" data-edit="${esc(r.id)}" data-row="${esc(r.id)}">
+    <span class="tico ${cls}" title="${esc(r.type)}">${ch}</span>
+    <span class="mid"><span class="title">${withDate ? slash(r.date) : `${esc(r.code)} ${esc(nameOf(r))}`}</span>
+      <span class="sub"><span>${num2(r.price)} × ${int(r.qty)} 股</span><span>費 ${int(r.fee + r.tax)}</span>${r.note ? `<span>${esc(r.note)}</span>` : ''}</span></span>
+    <span class="right"><span class="a ${pnlCls(r.pnl)}">${r.warn ? '<span class="pw">⚠ 補損益</span>' : r.pnl != null ? signed(r.pnl) + (r.manual ? ' <span class="muted">✎</span>' : '') : num2(r.cash)}</span>
+      <span class="t">${r.ret != null ? pct(r.ret) : isSell(r.type) ? '' : '現金流'}</span></span></button>`;
+}
+function recRows() {
+  const { month, type } = S.f, q = S.f.q.trim().toLowerCase();
+  return S.calc.rows.filter(r => (!month || r.date.startsWith(month))
+    && (type === 'warn' ? r.warn : !type || r.type === type)
+    && (!q || [r.code, nameOf(r), r.note].some(v => String(v || '').toLowerCase().includes(q)))).reverse();   // 新的在上面
+}
+// 搜尋時自動改看全部月份，清掉關鍵字再回到原本的月份
+function setSearch(q) {
+  const f = S.f, was = f.q.trim(), now = q.trim();
+  f.q = q;
+  if (now && !was) { f.keepMonth = f.month; f.month = ''; }
+  if (!now && was) { if (f.keepMonth != null) f.month = f.keepMonth; f.keepMonth = null; }
+}
+function endSearch() { if (S.f.q) setSearch(''); }
+function recChips() {
+  const warns = S.calc.rows.filter(r => r.warn).length;
+  if (S.f.type === 'warn' && !warns) S.f.type = '';
+  const opt = (v, label) => `<option value="${esc(v)}"${v === S.f.month ? ' selected' : ''}>${esc(label)}</option>`;
+  const ms = months(); if (S.f.month && !ms.includes(S.f.month)) S.f.month = '';
+  return `<label class="chip sel">${ICON.cal}<select data-f="month" aria-label="月份">${opt('', '全部月份')}${ms.reverse().map(m => opt(m, m.slice(0, 4) + ' 年 ' + Number(m.slice(5)) + ' 月')).join('')}</select>${ICON.down}</label>
+    ${warns ? `<button type="button" class="chip warn" data-type="warn" aria-pressed="${S.f.type === 'warn'}">⚠ 待補損益 ${warns}</button>` : ''}
+    ${TYPE_CHIPS.map(([k, l]) => `<button type="button" class="chip" data-type="${k}" aria-pressed="${k === S.f.type}">${l}</button>`).join('')}`;
+}
+function recList() {
+  const rows = recRows(), sp = sumSells(rows);
+  if (!rows.length) return `<div class="card"><div class="empty">${S.f.q ? `找不到「${esc(S.f.q.trim())}」的交易。` : '這個條件下沒有交易。'}</div></div>`;
   const sum = k => rows.reduce((a, r) => a + (r[k] || 0), 0);
-  const opt = (v, cur, label) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`;
-  const names = codeNames();
-  const sp = sumSells(rows);
   const pnlCell = r => r.warn ? `<button class="btn sm warn" data-edit="${esc(r.id)}" title="找不到足夠的買進紀錄，點一下手動輸入損益">⚠ 補損益</button>`
     : (r.pnl == null ? '' : `${int(r.pnl)}${r.manual ? ' <span class="muted" title="手動輸入的損益">✎</span>' : ''}${r.ret != null ? `<span class="ret">${pct(r.ret)}</span>` : ''}`);
-  let lastDay = '';
-  const cards = rows.map(r => {
-    const head = r.date !== lastDay ? `<div class="dayhead">${esc(r.date.replace(/-/g, '/'))}</div>` : ''; lastDay = r.date;
-    return `${head}<div class="trow" data-edit="${esc(r.id)}" data-row="${esc(r.id)}">
-      <div class="t1"><span>${esc(r.code)} ${esc(r.name)}</span><span class="pill ${isSell(r.type) ? 'sell' : 'buy'}">${esc(r.type.replace('普通', '').replace('定期定額買進', '定額'))}</span></div>
-      <div class="tr"><span class="a ${pnlCls(r.pnl)}">${r.warn ? '<span class="pw">⚠ 補損益</span>' : r.pnl != null ? signed(r.pnl) : num2(r.cash)}</span></div>
-      <div class="t2">${num2(r.price)} × ${int(r.qty)} 股・費 ${int(r.fee + r.tax)}${r.note ? '・' + esc(r.note) : ''}</div>
-      <div class="tr t2">${r.ret != null ? pct(r.ret) : isSell(r.type) ? '' : '現金流'}</div></div>`;
+  const days = new Map();
+  rows.forEach(r => { if (!days.has(r.date)) days.set(r.date, []); days.get(r.date).push(r); });
+  const cards = [...days].map(([d, list]) => {
+    const buy = list.reduce((a, r) => a + (isSell(r.type) ? 0 : -r.cash), 0), s = sumSells(list);
+    const total = [buy ? `買進 ${int(buy)}` : '', s.n ? `損益 <b class="${pnlCls(s.pnl)}">${signed(s.pnl)}</b>` : ''].filter(Boolean).join('・');
+    return `<div class="day"><div class="day-head"><span><b>${shortDay(d)}</b>（${weekday(d)}）</span><span>${total}</span></div>
+      <div class="items">${list.map(r => itemHtml(r)).join('')}</div></div>`;
   }).join('');
-  return `
-    <div class="filters">
-      <select data-f="month" aria-label="月份">${opt('', S.f.month, '全部月份')}${ms.slice().reverse().map(m => opt(m, S.f.month, m.slice(0, 4) + ' 年 ' + Number(m.slice(5)) + ' 月')).join('')}</select>
-      <select data-f="code" aria-label="股票">${opt('', S.f.code, '全部股票')}${codes.map(c => opt(c, S.f.code, c + ' ' + names[c])).join('')}</select>
-      <select data-f="type" aria-label="類型">${opt('', S.f.type, '全部類型')}${TYPES.map(t => opt(t, S.f.type, t)).join('')}</select>
-      <span class="muted">${rows.length} 筆</span>
+  return `<div class="tiles">
+      ${tile('已實現損益', signed(sp.pnl), pnlCls(sp.pnl), '報酬率 ' + pct(sp.ret))}
+      ${tile('手續費＋證交稅', int(sum('fee') + sum('tax')), '', `共 ${rows.length} 筆交易`)}
     </div>
-    ${rows.length ? `<div class="tiles">
-      ${tile('已實現損益', counter(sp.pnl, 'signed'), pnlCls(sp.pnl), '報酬率 ' + pct(sp.ret))}
-      ${tile('手續費＋證交稅', counter(sum('fee') + sum('tax'), 'int'))}
-    </div>` : ''}
-    <div class="card scroll ttable" style="padding:4px 8px">
-      ${rows.length ? `<table>
-        <thead><tr><th>股票</th><th>交易類型</th><th>交易日期</th><th class="num">價格</th><th class="num">數量</th><th class="num">手續費</th><th class="num">證交稅</th><th class="num">總投入現金流</th><th class="num">損益／報酬率</th><th></th></tr></thead>
-        <tbody>${rows.map(r => `<tr data-row="${esc(r.id)}">
-          <td>${esc(r.code)} ${esc(r.name)}</td>
-          <td><span class="pill ${isSell(r.type) ? 'sell' : 'buy'}">${esc(r.type)}</span></td>
-          <td>${esc(r.date.replace(/-/g, '/'))}</td>
-          <td class="num">${num2(r.price)}</td>
-          <td class="num">${int(r.qty)}</td>
-          <td class="num">${num2(r.fee)}</td>
-          <td class="num">${r.tax ? num2(r.tax) : ''}</td>
-          <td class="num">${num2(r.cash)}</td>
-          <td class="num ${pnlCls(r.pnl)}">${pnlCell(r)}</td>
-          <td class="actions"><button class="btn sm" data-edit="${esc(r.id)}">編輯</button></td></tr>`).join('')}</tbody>
-        <tfoot><tr><td colspan="5">合計</td><td class="num">${int(sum('fee'))}</td><td class="num">${int(sum('tax'))}</td><td class="num">${num2(sum('cash'))}</td><td class="num ${pnlCls(sum('pnl'))}">${int(sum('pnl'))}</td><td></td></tr></tfoot>
-      </table>` : `<div class="empty">這個條件下沒有交易。</div>`}
-    </div>
-    <div class="card tlist" style="padding:4px 12px">${rows.length ? cards : `<div class="empty">這個條件下沒有交易。</div>`}</div>`;
+    <div class="card scroll only-wide" style="padding:4px 8px"><table>
+      <thead><tr><th>股票</th><th>交易類型</th><th>交易日期</th><th class="num">價格</th><th class="num">數量</th><th class="num">手續費</th><th class="num">證交稅</th><th class="num">總投入現金流</th><th class="num">損益／報酬率</th><th></th></tr></thead>
+      <tbody>${rows.map(r => `<tr data-row="${esc(r.id)}">
+        <td>${esc(r.code)} ${esc(nameOf(r))}</td>
+        <td><span class="pill ${(TYPE_ICO[r.type] || [])[1] || ''}">${esc(r.type)}</span></td>
+        <td>${esc(slash(r.date))}</td>
+        <td class="num">${num2(r.price)}</td>
+        <td class="num">${int(r.qty)}</td>
+        <td class="num">${num2(r.fee)}</td>
+        <td class="num">${r.tax ? num2(r.tax) : ''}</td>
+        <td class="num">${num2(r.cash)}</td>
+        <td class="num ${pnlCls(r.pnl)}">${pnlCell(r)}</td>
+        <td class="actions"><button class="btn sm" data-edit="${esc(r.id)}">編輯</button></td></tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="5">合計</td><td class="num">${int(sum('fee'))}</td><td class="num">${int(sum('tax'))}</td><td class="num">${num2(sum('cash'))}</td><td class="num ${pnlCls(sum('pnl'))}">${int(sum('pnl'))}</td><td></td></tr></tfoot>
+    </table></div>
+    <div class="only-phone">${cards}</div>`;
+}
+let recHtml = ['', ''];
+function viewRecords() {
+  if (S.f.month === null) { const ms = months(); S.f.month = ms.length ? ms[ms.length - 1] : ''; }
+  recHtml = [recChips(), recList()];
+  return `<label class="search">${ICON.search}<input type="search" id="q" placeholder="搜尋代碼、名稱、備註" aria-label="搜尋交易" autocomplete="off" enterkeyhint="search" value="${esc(S.f.q)}"></label>
+    <div class="chiprow" id="recChips">${recHtml[0]}</div>
+    <div id="recList">${recHtml[1]}</div>`;
+}
+function paintRecords() {
+  const next = [recChips(), recList()];
+  ['#recChips', '#recList'].forEach((sel, i) => { if (next[i] !== recHtml[i]) $(sel).innerHTML = next[i]; });
+  recHtml = next;
 }
 
 /* ---------- 月報表 ---------- */
@@ -432,32 +508,41 @@ function viewReport() {
   if (!S.rep.year || !years.includes(S.rep.year)) S.rep.year = years[years.length - 1];
   const st = monthlyStats(S.rep.year);
   const tot = st.reduce((a, m) => { for (const k of ['pnl', 'basis', 'buy', 'sell', 'fee', 'tax', 'cost', 'n']) a[k] += m[k]; return a; }, { pnl: 0, basis: 0, buy: 0, sell: 0, fee: 0, tax: 0, cost: 0, n: 0 });
+  tot.ret = retOf(tot.pnl, tot.basis);
   const mname = METRICS.find(x => x[0] === S.rep.metric)[1];
   const yopts = years.slice().reverse().map(y => `<option value="${y}"${y === S.rep.year ? ' selected' : ''}>${y} 年</option>`).join('');
+  const inner = (ico, m) => `<span class="tico mon">${ico}</span>
+    <span class="mid"><span class="title">${m.n} 筆交易</span><span class="sub">${[['買', m.buy], ['賣', m.sell], ['費', m.cost]].filter(x => x[1]).map(([k, v]) => `<span>${k} ${int(v)}</span>`).join('')}</span></span>
+    <span class="right"><span class="a ${pnlCls(m.pnl)}">${m.sell ? signed(m.pnl) : '–'}</span><span class="t">${m.ret == null ? '' : pct(m.ret)}</span></span>`;
   return `
     <div class="tiles">
       ${tile(S.rep.year + ' 年損益', counter(tot.pnl, 'signed'), pnlCls(tot.pnl))}
-      ${tile('全年報酬率', counter(retOf(tot.pnl, tot.basis), 'pct'), pnlCls(tot.pnl))}
+      ${tile('全年報酬率', counter(tot.ret, 'pct'), pnlCls(tot.pnl))}
       ${tile('買進投入', counter(tot.buy, 'int'))}
       ${tile('手續費＋證交稅', counter(tot.cost, 'int'))}
     </div>
     <div class="card">
-      <div class="filters" style="justify-content:space-between">
-        <h2 style="margin:0">各月${esc(mname)}</h2>
-        <div class="repctl">
-          <select data-rep="year" aria-label="年度">${yopts}</select>
-          <div class="seg" role="group" aria-label="指標">${METRICS.map(([k, l, sh]) => `<button type="button" data-metric="${k}" aria-pressed="${k === S.rep.metric}" aria-label="${l}"><span class="lg">${l}</span><span class="sh" aria-hidden="true">${sh}</span></button>`).join('')}</div>
-        </div>
+      <div class="filters rephead">
+        <h2>各月${esc(mname)}</h2>
+        <label class="chip sel">${ICON.cal}<select data-rep="year" aria-label="年度">${yopts}</select>${ICON.down}</label>
+        <div class="seg" role="group" aria-label="指標">${METRICS.map(([k, l, sh]) => `<button type="button" data-metric="${k}" aria-pressed="${k === S.rep.metric}" aria-label="${l}"><span class="lg">${l}</span><span class="sh" aria-hidden="true">${sh}</span></button>`).join('')}</div>
       </div>
       <div class="chart-wrap" id="chartWrap">${barChart(st)}<div class="tip" id="tip"></div></div>
       ${S.rep.metric === 'pnl' || S.rep.metric === 'ret' ? `<div class="note">紅色＝獲利、綠色＝虧損（台股慣例）；虧損的柱子往基準線下方長。損益算在賣出當月；報酬率＝損益 ÷ 賣出部位的買進成本。</div>` : ''}
     </div>
-    <div class="card scroll">
+    <div class="only-phone">
+      <div class="section-title"><span>${S.rep.year} 年各月明細</span><span>點月份看交易</span></div>
+      <div class="items">
+        ${st.map((m, i) => m.n ? `<button type="button" class="item" data-month="${S.rep.year}-${pad2(i + 1)}">${inner(`${i + 1}<small>月</small>`, m)}</button>` : '').join('')}
+        <div class="item total">${inner('全年', tot)}</div>
+      </div>
+    </div>
+    <div class="card scroll only-wide">
       <h2>${S.rep.year} 年明細表</h2>
       <table>
         <thead><tr><th>月份</th><th class="num">筆數</th><th class="num">買進投入</th><th class="num">賣出回收</th><th class="num">手續費</th><th class="num">證交稅</th><th class="num">已實現損益</th><th class="num">報酬率</th></tr></thead>
         <tbody>${st.map((m, i) => m.n ? `<tr><td>${i + 1} 月</td><td class="num">${m.n}</td><td class="num">${int(m.buy)}</td><td class="num">${int(m.sell)}</td><td class="num">${int(m.fee)}</td><td class="num">${int(m.tax)}</td><td class="num ${pnlCls(m.pnl)}">${int(m.pnl)}</td><td class="num ${pnlCls(m.pnl)}">${m.ret == null ? '' : pct(m.ret)}</td></tr>` : '').join('')}</tbody>
-        <tfoot><tr><td>全年</td><td class="num">${tot.n}</td><td class="num">${int(tot.buy)}</td><td class="num">${int(tot.sell)}</td><td class="num">${int(tot.fee)}</td><td class="num">${int(tot.tax)}</td><td class="num ${pnlCls(tot.pnl)}">${int(tot.pnl)}</td><td class="num ${pnlCls(tot.pnl)}">${pct(retOf(tot.pnl, tot.basis))}</td></tr></tfoot>
+        <tfoot><tr><td>全年</td><td class="num">${tot.n}</td><td class="num">${int(tot.buy)}</td><td class="num">${int(tot.sell)}</td><td class="num">${int(tot.fee)}</td><td class="num">${int(tot.tax)}</td><td class="num ${pnlCls(tot.pnl)}">${int(tot.pnl)}</td><td class="num ${pnlCls(tot.pnl)}">${pct(tot.ret)}</td></tr></tfoot>
       </table>
     </div>`;
 }
@@ -540,47 +625,64 @@ function periodColor(c) {
   if (c.unknown || c.pnl === 0) return 'var(--text-3)';
   return c.pnl > 0 ? 'var(--up-bar)' : 'var(--down-bar)';
 }
-function viewHold() {
-  const groups = holdData();
-  if (!groups.length) return `<div class="card"><div class="empty">還沒有交易紀錄。</div></div>`;
-  const nowStr = today();
-  const all = groups.flatMap(g => g.periods);
-  const closed = all.filter(c => !c.open && !c.unknown);
-  const avg = list => list.length ? Math.round(list.reduce((a, c) => a + c.days, 0) / list.length) : null;
-  const win = closed.filter(c => c.pnl > 0), lose = closed.filter(c => c.pnl < 0);
-  const openList = all.filter(c => c.open).sort((a, b) => b.days - a.days);
-  const avgTile = (k, list) => tile(k, list.length ? fmtDur(avg(list)) : '–', '', list.length ? list.length + ' 段' : '');
-  const W = 720, L = 132, R = 18, T = 28, RH = 36;
+// 時間軸。窄畫面（手機）：股名在上、橫條在下，一檔一列，剛好一個螢幕寬；寬畫面：股名在左
+function holdChart(groups) {
+  const nowStr = today(), all = groups.flatMap(g => g.periods), narrow = chartW() < 600;
+  const W = narrow ? chartW() : 720, L = narrow ? 1 : 132, R = narrow ? 1 : 18, T = 28, RH = narrow ? 48 : 36;
   const d0 = Math.min(...all.map(c => dayNum(c.start))) - 2, d1raw = Math.max(dayNum(nowStr), ...all.map(c => dayNum(c.end || c.start)));
   const d1 = d1raw <= d0 ? d0 + 1 : d1raw;
   const H = T + groups.length * RH + 8;
   const X = n => L + (n - d0) / (d1 - d0) * (W - L - R);
   let g = '';
-  xTicks(d0, d1, 8).forEach(t => {
-    g += `<line x1="${X(t.n)}" x2="${X(t.n)}" y1="${T - 6}" y2="${H - 8}" stroke="var(--line)"/><text x="${X(t.n)}" y="${T - 12}" text-anchor="middle" font-size="11" fill="var(--text-3)">${t.label}</text>`;
+  xTicks(d0, d1, narrow ? 4 : 8).forEach(t => {
+    const x = X(t.n), side = x < 22 ? 'start' : x > W - 22 ? 'end' : 'middle';
+    g += `<line x1="${x}" x2="${x}" y1="${T - 6}" y2="${H - 8}" stroke="var(--line)"/><text x="${x}" y="${T - 12}" text-anchor="${side}" font-size="11" fill="var(--text-3)">${t.label}</text>`;
   });
   holdItems = [];
   groups.forEach((gr, i) => {
-    const y = T + i * RH, cy = y + RH / 2;
-    const nm = gr.name.length > 5 ? gr.name.slice(0, 5) + '…' : gr.name;
+    const y = T + i * RH, cy = narrow ? y + 33 : y + RH / 2, bh = narrow ? 14 : 18;
+    const nm = !narrow && gr.name.length > 5 ? gr.name.slice(0, 5) + '…' : gr.name;
     g += `<line x1="0" x2="${W}" y1="${y + RH}" y2="${y + RH}" stroke="var(--line)" stroke-opacity=".6"/>`;
-    g += `<text x="${L - 10}" y="${cy + 4}" text-anchor="end" font-size="12.5" fill="var(--text)">${esc(gr.code)} ${esc(nm)}</text>`;
+    if (narrow) {
+      const last = gr.periods[gr.periods.length - 1], n = gr.periods.length;
+      g += `<text x="0" y="${y + 18}" font-size="13" font-weight="600" fill="var(--text)">${esc(gr.code)} ${esc(nm)}</text>
+        <text x="${W}" y="${y + 18}" text-anchor="end" font-size="12" fill="var(--text-2)">${n > 1 ? n + ' 段・' + (last.open ? '這段 ' : '最近 ') : ''}${fmtDur(last.days)}${last.open ? '・持有中' : ''}</text>`;
+    } else g += `<text x="${L - 10}" y="${cy + 4}" text-anchor="end" font-size="12.5" fill="var(--text)">${esc(gr.code)} ${esc(nm)}</text>`;
     gr.periods.forEach(c => {
       const k = holdItems.push(c) - 1;
-      const x1 = X(dayNum(c.start)), x2 = X(dayNum(c.end || nowStr)), w = Math.max(x2 - x1, 5);
+      const x1 = X(dayNum(c.start)), x2 = X(dayNum(c.end || nowStr)), w = Math.max(x2 - x1, 5), x0 = Math.min(x1, W - R - w);
       const lab = fmtDur(c.days) + (c.open ? ' · 持有中' : '');
-      g += `<rect class="hseg" style="animation-delay:${Math.min(i * 0.04, 0.6).toFixed(2)}s;cursor:pointer" data-k="${k}" x="${x1}" y="${cy - 9}" width="${w}" height="18" rx="5" fill="${periodColor(c)}" tabindex="0" role="img" aria-label="${esc(gr.code)} 持有 ${esc(lab)}"/>`;
+      g += `<rect class="hseg" style="animation-delay:${Math.min(i * 0.04, 0.6).toFixed(2)}s;cursor:pointer" data-k="${k}" x="${x0}" y="${cy - bh / 2}" width="${w}" height="${bh}" rx="5" fill="${periodColor(c)}" tabindex="0" role="img" aria-label="${esc(gr.code)} 持有 ${esc(lab)}"/>`;
+      if (narrow) return;
       if (w >= 92) g += `<text x="${x1 + 8}" y="${cy + 4}" font-size="11.5" fill="var(--on-bar)" font-weight="600" pointer-events="none">${lab}</text>`;
       else if (w >= 46) g += `<text x="${x1 + 6}" y="${cy + 4}" font-size="11" fill="var(--on-bar)" font-weight="600" pointer-events="none">${fmtDur(c.days)}</text>`;
       else if (x2 + 56 < W) g += `<text x="${x2 + 6}" y="${cy + 4}" font-size="11" fill="var(--text-2)" pointer-events="none">${fmtDur(c.days)}</text>`;
       else g += `<text x="${x1 - 6}" y="${cy + 4}" text-anchor="end" font-size="11" fill="var(--text-2)" pointer-events="none">${fmtDur(c.days)}</text>`;
     });
   });
-  const tbl = groups.flatMap(gr => gr.periods.map(c => `<tr>
-      <td>${esc(c.code)} ${esc(c.name)}</td><td>${esc(c.start.replace(/-/g, '/'))}</td><td>${c.open ? '<span class="muted">持有中</span>' : esc(c.end.replace(/-/g, '/'))}</td>
+  return `<svg viewBox="0 0 ${W} ${H}" role="group" aria-label="持有時間軸">${g}</svg>`;
+}
+function viewHold() {
+  const groups = holdData();
+  if (!groups.length) return `<div class="card"><div class="empty">還沒有交易紀錄。</div></div>`;
+  const all = groups.flatMap(g => g.periods);
+  const closed = all.filter(c => !c.open && !c.unknown);
+  const avg = list => list.length ? Math.round(list.reduce((a, c) => a + c.days, 0) / list.length) : null;
+  const win = closed.filter(c => c.pnl > 0), lose = closed.filter(c => c.pnl < 0);
+  const openList = all.filter(c => c.open).sort((a, b) => b.days - a.days);
+  const avgTile = (k, list) => tile(k, list.length ? fmtDur(avg(list)) : '–', '', list.length ? list.length + ' 段' : '');
+  const pnlTxt = c => c.unknown ? '⚠ 未計算' : c.sells ? signed(c.pnl) : '';
+  const retTxt = c => c.unknown || !c.sells ? '' : pct(retOf(c.pnl, c.basis));
+  const cls = c => c.unknown ? '' : pnlCls(c.pnl);
+  const tbl = all.map(c => `<tr>
+      <td>${esc(c.code)} ${esc(c.name)}</td><td>${esc(slash(c.start))}</td><td>${c.open ? '<span class="muted">持有中</span>' : esc(slash(c.end))}</td>
       <td class="num">${esc(fmtDur(c.days))}</td><td class="num">${c.buys} / ${c.sells}</td>
-      <td class="num ${c.unknown ? '' : pnlCls(c.pnl)}">${c.unknown ? '⚠ 未計算' : (c.sells ? signed(c.pnl) : '')}</td>
-      <td class="num ${c.unknown ? '' : pnlCls(c.pnl)}">${c.unknown || !c.sells ? '' : pct(retOf(c.pnl, c.basis))}</td></tr>`)).join('');
+      <td class="num ${cls(c)}">${pnlTxt(c)}</td>
+      <td class="num ${cls(c)}">${retTxt(c)}</td></tr>`).join('');
+  const items = all.map(c => `<div class="item"><span class="hdot" style="background:${periodColor(c)}"></span>
+      <span class="mid"><span class="title">${esc(c.code)} ${esc(c.name)}</span>
+        <span class="sub"><span>${slash(c.start)} → ${c.open ? '持有中' : slash(c.end)}</span><span>${esc(fmtDur(c.days))}</span><span>買 ${c.buys}・賣 ${c.sells} 次</span></span></span>
+      <span class="right"><span class="a ${cls(c)}">${pnlTxt(c) || '–'}</span><span class="t">${retTxt(c)}</span></span></div>`).join('');
   return `
     <div class="tiles">
       ${tile('目前持有中', openList.length + ' 檔', '', openList.length ? `最久：${esc(openList[0].code)} ${esc(fmtDur(openList[0].days))}` : '')}
@@ -591,12 +693,14 @@ function viewHold() {
     <div class="card">
       <h2>每檔股票抱了多久</h2>
       <div class="legend"><span><i style="background:var(--series)"></i>持有中</span><span><i style="background:var(--up-bar)"></i>已賣出・賺</span><span><i style="background:var(--down-bar)"></i>已賣出・賠</span><span><i style="background:var(--text-3)"></i>損益未知</span></div>
-      <div class="scroll"><div class="chart-wrap" id="holdWrap" style="min-width:640px">
-        <svg viewBox="0 0 ${W} ${H}" role="group" aria-label="持有時間軸">${g}</svg><div class="tip" id="holdTip"></div>
-      </div></div>
-      <div class="note">一條橫條＝從買進（庫存從 0 變成有）到賣光為止的一段持有。從第一筆「有記錄」的買進開始算，更早沒記錄的買進不會算進去。同一檔賣光後再買，會變成新的一段。</div>
+      <div class="chart-wrap" id="holdWrap">${holdChart(groups)}<div class="tip" id="holdTip"></div></div>
+      <div class="note">一條橫條＝從買進（庫存從 0 變成有）到賣光為止的一段持有，點一下看詳細。從第一筆「有記錄」的買進開始算，更早沒記錄的買進不會算進去。同一檔賣光後再買，會變成新的一段。</div>
     </div>
-    <div class="card scroll">
+    <div class="only-phone">
+      <div class="section-title"><span>持有區段明細</span><span>${all.length} 段</span></div>
+      <div class="items">${items}</div>
+    </div>
+    <div class="card scroll only-wide">
       <h2>持有區段明細</h2>
       <table><thead><tr><th>股票</th><th>開始</th><th>結束</th><th class="num">持有</th><th class="num">買／賣次數</th><th class="num">這段已實現損益</th><th class="num">報酬率</th></tr></thead><tbody>${tbl}</tbody></table>
     </div>`;
@@ -625,71 +729,85 @@ function bindHold() {
 }
 
 /* ---------- 設定／匯入／備份 ---------- */
+const pctNum = x => Number((x * 100).toFixed(3));
 function viewSettings() {
-  const s = S.settings, u = St.status.user;
-  const wd = waterData(), cur = getTheme();
+  const s = S.settings, u = St.status.user || {}, local = St.status.mode === 'local';
+  const row = (panel, title, sub) => `<button type="button" class="row-btn" ${panel}><span class="grow"><b>${title}</b><small>${sub}</small></span>${ICON.chev}</button>`;
+  const picks = (attr, map, cur) => Object.keys(map).map(k => `<button type="button" class="chip" ${attr}="${k}" aria-pressed="${k === cur}">${map[k]}</button>`).join('');
+  const incl = String(s.waterEtf || '').split(',').filter(Boolean);
   return `
-    <div class="card">
-      <h2>外觀</h2>
-      <div class="themepick" role="group" aria-label="外觀">${['auto', 'light', 'dark'].map(k => `<button type="button" data-theme-pick="${k}" aria-pressed="${k === cur}"><span class="sw" aria-hidden="true">${THEME_SWATCH[k]}</span>${THEMES[k]}</button>`).join('')}</div>
-      <div class="hint" style="margin-top:10px">「跟隨系統」會跟著手機的深色模式自動切換；選淺色或深色就固定不變。右上角的按鈕也可以快速切換。</div>
-      <h2 style="margin-top:18px">風格</h2>
-      <div class="themepick stylepick" role="group" aria-label="風格">${Object.keys(STYLES).map(k => `<button type="button" data-style-pick="${k}" aria-pressed="${k === getStyle()}"><span class="sw" aria-hidden="true">${STYLE_SWATCH[k]}</span>${STYLES[k]}</button>`).join('')}</div>
-      <div class="hint" style="margin-top:10px">玻璃：iOS 風格的半透明毛玻璃；經典：實色卡片，比較省電。外觀和風格只存在這台裝置。</div>
-    </div>
-    <div class="card">
-      <h2>帳號與同步</h2>
-      ${St.status.mode === 'local'
-        ? `<div class="hint">目前是<b>本機模式</b>：資料只存在這台裝置的瀏覽器，換手機或清除瀏覽資料就會不見。設定好 Firebase 之後就能登入同步。</div>`
-        : `<div class="row-end" style="justify-content:space-between"><div class="hint">已登入：<b>${esc(u && (u.email || u.displayName) || '')}</b><br>資料會自動同步到雲端；沒網路時也能記帳，連線後自動上傳。</div><button class="btn" data-act="signout">登出</button></div>`}
-    </div>
-    <div class="card">
-      <h2>費用與成本法</h2>
-      <div class="grid2" style="max-width:520px">
-        <div class="field"><label for="sDisc">手續費折數（3 = 3 折）</label><input type="number" id="sDisc" step="0.1" min="0" max="10" value="${Number((s.discount * 10).toFixed(2))}"></div>
-        <div class="field"><label for="sMin">最低手續費（元）</label><input type="number" id="sMin" step="1" min="0" value="${s.minFee}"></div>
-        <div class="field"><label for="sDca">定期定額每筆手續費（元）</label><input type="number" id="sDca" step="1" min="0" value="${s.dcaFee}"></div>
+    <div class="group"><div class="section-title"><span>帳號</span></div>
+      <div class="list"><div class="row-btn">
+        ${u.photoURL ? `<img class="avatar" src="${esc(u.photoURL)}" alt="" referrerpolicy="no-referrer">` : `<span class="avatar">${esc((u.displayName || u.email || '股')[0])}</span>`}
+        <span class="grow"><b>${esc(u.displayName || u.email || '')}</b><small>${local ? '資料只存在這台裝置的瀏覽器，清除瀏覽資料就會不見。設定好 Firebase 之後就能登入同步。' : `${esc(u.displayName ? u.email || '' : '')}${u.displayName && u.email ? '<br>' : ''}資料會自動同步到雲端，沒網路也能記帳`}</small></span>
+        ${local ? '' : '<button type="button" class="btn sm" data-act="signout">登出</button>'}
+      </div></div></div>
+    <div class="group"><div class="section-title"><span>記帳</span></div>
+      <div class="list">
+        ${row('data-panel="fees"', '手續費、證交稅與成本法', `${Number((s.discount * 10).toFixed(2))} 折・最低 ${num2(s.minFee)} 元・定期定額 ${num2(s.dcaFee)} 元・${s.method === 'fifo' ? '先進先出' : '平均成本'}`)}
+        ${row('data-panel="water"', '股票水位', s.capital > 0 ? `操作本金 ${int(s.capital)}${s.warnLevel > 0 ? `・警戒線 ${num2(s.warnLevel)}%` : ''}${incl.length ? '・含 ' + esc(incl.join('、')) : ''}` : '還沒填操作本金，填了才會顯示水位')}
+      </div></div>
+    <div class="group"><div class="section-title"><span>資料</span></div>
+      <div class="list">
+        ${row('data-panel="import"', '匯入資料', '舊版試算表、券商對帳單、備份檔')}
+        ${row('data-act="backup"', '下載備份', `${S.trades.length} 筆交易和設定存成一個檔案`)}
+      </div></div>
+    <div class="group"><div class="section-title"><span>外觀</span></div>
+      <div class="card looks">
+        <div class="field"><span class="lb">顏色</span><div class="chips">${picks('data-theme-pick', THEMES, getTheme())}</div></div>
+        <div class="field"><span class="lb">風格</span><div class="chips">${picks('data-style-pick', STYLES, getStyle())}</div></div>
+        <div class="note">「經典」是實色卡片，比較省電。這兩個選擇只存在這台裝置。</div>
+      </div></div>
+    <div class="note" style="text-align:center;margin:20px 0">股票帳 v${VERSION}・${S.trades.length} 筆交易</div>`;
+}
+
+const saveFoot = act => `<div class="row-end foot"><button type="button" class="btn" data-act="closePanel">取消</button><button type="button" class="btn primary" data-act="${act}">儲存</button></div>`;
+const PANELS = {
+  fees: ['手續費、證交稅與成本法', () => {
+    const s = S.settings;
+    return `<div class="grid2">
+        <div class="field"><label for="sDisc">手續費折數（3 = 3 折）</label><input type="number" id="sDisc" step="0.1" min="0" max="10" inputmode="decimal" value="${Number((s.discount * 10).toFixed(2))}"></div>
+        <div class="field"><label for="sMin">最低手續費（元）</label><input type="number" id="sMin" step="1" min="0" inputmode="decimal" value="${s.minFee}"></div>
+        <div class="field"><label for="sDca">定期定額每筆（元）</label><input type="number" id="sDca" step="1" min="0" inputmode="decimal" value="${s.dcaFee}"></div>
         <div class="field"><label for="sMethod">成本計算方式</label><select id="sMethod"><option value="avg"${s.method === 'avg' ? ' selected' : ''}>平均成本</option><option value="fifo"${s.method === 'fifo' ? ' selected' : ''}>先進先出</option></select></div>
-        <div class="field"><label for="sStax">一般股票證交稅（%）</label><input type="number" id="sStax" step="0.01" min="0" value="${Number((s.stockTax * 100).toFixed(3))}"></div>
-        <div class="field"><label for="sEtax">ETF 證交稅（%）</label><input type="number" id="sEtax" step="0.01" min="0" value="${Number((s.etfTax * 100).toFixed(3))}"></div>
-        <div class="field"><label for="sBtax">債券 ETF 證交稅（%）</label><input type="number" id="sBtax" step="0.01" min="0" value="${Number((s.bondTax * 100).toFixed(3))}"></div>
+        <div class="field"><label for="sStax">股票證交稅（%）</label><input type="number" id="sStax" step="0.01" min="0" inputmode="decimal" value="${pctNum(s.stockTax)}"></div>
+        <div class="field"><label for="sEtax">ETF 證交稅（%）</label><input type="number" id="sEtax" step="0.01" min="0" inputmode="decimal" value="${pctNum(s.etfTax)}"></div>
+        <div class="field"><label for="sBtax">債券 ETF 證交稅（%）</label><input type="number" id="sBtax" step="0.01" min="0" inputmode="decimal" value="${pctNum(s.bondTax)}"></div>
       </div>
-      <div class="hint">手續費＝成交金額 × 0.1425% × 折數，無條件捨去，不足最低收費者以最低計。代碼 00 開頭視為 ETF；00 開頭且結尾是 B（例如 00679B）視為債券 ETF，目前政府免徵證交稅，若恢復課徵（0.1%）改這裡即可。<br>修改設定只影響之後新增的交易；已記錄的手續費不會變。「成本計算方式」會立刻重算所有損益。</div>
-      <div class="row-end" style="margin-top:12px"><button class="btn primary" data-act="saveSettings">儲存設定</button></div>
-    </div>
-    <div class="card">
-      <h2>股票水位</h2>
-      <div class="grid2" style="max-width:520px">
+      <div class="hint">修改只影響之後新增的交易，已記錄的手續費不會變；「成本計算方式」會立刻重算所有損益。</div>
+      <details class="more"><summary>計算規則</summary><div class="hint">手續費＝成交金額 × 0.1425% × 折數，無條件捨去，不足最低收費者以最低計。代碼 00 開頭視為 ETF；00 開頭且結尾是 B（例如 00679B）視為債券 ETF，目前政府免徵證交稅，若恢復課徵（0.1%）改上面那格即可。</div></details>
+      ${saveFoot('saveFees')}`;
+  }],
+  water: ['股票水位', () => {
+    const s = S.settings, wd = waterData();
+    return `<div class="grid2">
         <div class="field"><label for="sCap">操作本金（元）</label><input type="number" id="sCap" step="1000" min="0" value="${s.capital || ''}" placeholder="例如 1000000" inputmode="numeric"></div>
-        <div class="field"><label for="sWarn">警戒線（%，0＝不顯示）</label><input type="number" id="sWarn" step="1" min="0" max="100" value="${s.warnLevel}"></div>
+        <div class="field"><label for="sWarn">警戒線（%，0＝不顯示）</label><input type="number" id="sWarn" step="1" min="0" max="100" inputmode="numeric" value="${s.warnLevel}"></div>
       </div>
-      <div class="field"><label>也算進水位的 ETF（例如正 2 這類風險比較大的）</label>${etfChecks()}</div>
-      <label class="hint" style="display:block;margin:2px 0 8px"><input type="checkbox" id="sCapPnl"${s.capitalPnl ? ' checked' : ''}> 總資金自動加上已實現損益（賺的錢留在帳戶裡可以再用）</label>
-      <div class="hint" style="margin-bottom:8px">目前系統算出的持股成本（<span id="sysLabel">個股${wd.incl.length ? '＋' + esc(wd.incl.join('、')) : ''}</span>）：<b id="sysCost">${int(wd.holdCost)}</b>。勾選上面的 ETF 時這個數字會跟著變，記得按「儲存設定」才會生效。操作本金通常＝這個數字＋準備拿來買股票的現金。</div>
-      <div class="hint">操作本金＝你拿來做個股（不含 ETF）的資金，不是銀行餘額，填一次就好。之後只有真的另外存錢進去或領錢出來時，才需要改這個數字。<br>水位＝持股成本 ÷ 總資金。總資金＝操作本金（＋已實現損益）。</div>
-      <div class="row-end" style="margin-top:12px"><button class="btn primary" data-act="saveSettings">儲存設定</button></div>
-    </div>
-    <div class="card">
-      <h2>匯入資料</h2>
-      <div class="hint" style="margin-bottom:10px">可以選這幾種檔案，系統會自動判斷：<br>
+      <div class="hint" style="margin-bottom:12px">目前算出的持股成本（<span id="sysLabel">個股${wd.incl.length ? '＋' + esc(wd.incl.join('、')) : ''}</span>）：<b id="sysCost">${int(wd.holdCost)}</b>。操作本金通常＝這個數字＋準備拿來買股票的現金。</div>
+      <label class="check"><input type="checkbox" id="sCapPnl"${s.capitalPnl ? ' checked' : ''}><span>總資金自動加上已實現損益<small>賺的錢留在帳戶裡可以再用</small></span></label>
+      <div class="field" style="margin-top:12px"><span class="lb">也算進水位的 ETF（例如正 2 這類風險比較大的）</span>${etfChecks()}</div>
+      <details class="more"><summary>水位怎麼算</summary><div class="hint">水位＝持股成本 ÷ 總資金。總資金＝操作本金（＋已實現損益）。<br>操作本金＝你拿來做個股（不含 ETF）的資金，不是銀行餘額，填一次就好。之後只有真的另外存錢進去或領錢出來時，才需要改這個數字。</div></details>
+      ${saveFoot('saveWater')}`;
+  }],
+  import: ['匯入資料', () => `
+      <div class="hint" style="margin-bottom:12px">可以選這幾種檔案，系統會自動判斷：<br>
         ・<b>舊版股票帳的 Google 試算表</b>（檔案 → 下載 → Microsoft Excel）：交易、手動損益、設定全部搬過來，重複匯入不會變兩份。<br>
         ・<b>券商對帳 Excel／CSV</b>：每個月份分頁都會讀；需要「股票代碼、交易類型、交易日期、價格、數量」欄位，手續費欄可有可無。<br>
-        ・<b>本 App 的備份檔</b>（.json）。</div>
-      <div class="row-end" style="justify-content:flex-start">
-        <span class="btn primary filebtn">選擇檔案…<input type="file" id="impFile" accept=".xlsx,.xls,.csv,.tsv,.txt,.json"></span>
-      </div>
-      <details style="margin-top:12px"><summary class="hint" style="cursor:pointer">或是直接貼上表格</summary>
-        <textarea class="csv" id="csvText" style="margin-top:8px" placeholder="股票代碼,交易類型,交易日期,價格,數量,手續費&#10;0050,定期定額買進,2026/8/3,102,48,1"></textarea>
-        <div class="row-end" style="margin-top:8px"><button class="btn" data-act="previewImport">預覽</button></div>
+        ・<b>本 App 的備份檔</b>（.json）：同一筆會覆蓋，不會重複。</div>
+      <span class="btn primary filebtn">選擇檔案…<input type="file" id="impFile" aria-label="選擇要匯入的檔案" accept=".xlsx,.xls,.csv,.tsv,.txt,.json"></span>
+      <details class="more"><summary>或是直接貼上表格</summary>
+        <textarea class="csv" id="csvText" aria-label="貼上表格" placeholder="股票代碼,交易類型,交易日期,價格,數量,手續費&#10;0050,定期定額買進,2026/8/3,102,48,1"></textarea>
+        <div class="row-end" style="margin-top:8px"><button type="button" class="btn" data-act="previewImport">預覽</button></div>
       </details>
-      <div id="importPreview" style="margin-top:12px">${importPreviewHtml()}</div>
-    </div>
-    <div class="card">
-      <h2>備份</h2>
-      <div class="hint" style="margin-bottom:10px">把全部交易與設定下載成一個檔案，自己存到雲端硬碟或電腦。要還原時，在上面「匯入資料」選這個檔案即可（同一筆會覆蓋，不會重複）。</div>
-      <button class="btn" data-act="backup">下載備份（${S.trades.length} 筆交易）</button>
-    </div>
-    <div class="note" style="text-align:center;margin:8px 0 20px">股票帳 v2</div>`;
+      <div id="importPreview" style="margin-top:12px"></div>`],
+};
+function openPanel(k) {
+  const [title, body] = PANELS[k];
+  S.importRows = null;
+  $('#panelTitle').textContent = title;
+  $('#panelBody').innerHTML = body();
+  openLayer($('#panel'));
 }
 
 function importPreviewHtml() {
@@ -722,7 +840,7 @@ function doImport() {
     const useSet = p.settings && F('impSettings') && F('impSettings').checked;
     St.bulk(p.trades.map(t => ({ type: 'put', c: 'trades', obj: p.kind === 'backup' ? t : { ...t }, keepTime: p.kind === 'backup' && !!t.createdAt })));
     if (useSet) saveSettings(Object.fromEntries(Object.entries(p.settings).filter(([k]) => k in DEF)));
-    S.f.month = null; S.anim = true;
+    S.f.month = null; closeLayer();
     toast(`已匯入 ${p.trades.length} 筆${useSet ? '，並套用設定' : ''}`);
     return;
   }
@@ -730,17 +848,92 @@ function doImport() {
   let used = 0;
   if (F('useExcelPnl') && F('useExcelPnl').checked) excelPnlPicks(list, S.trades, S.settings.method).forEach(i => { list[i].pnlManual = list[i].excelPnl; used++; });
   addTrades(list);
-  S.f.month = null; S.anim = true;
+  S.f.month = null; closeLayer();
   toast('已匯入 ' + list.length + ' 筆' + (used ? `，其中 ${used} 筆沿用 Excel 損益` : ''));
 }
+
+/* ---------- 底部面板（新增交易、設定子頁共用） ----------
+   打開時在瀏覽紀錄多放一格，手機按返回鍵就只會關掉面板，不會離開 App */
+let layer = null, skipPop = false, layerFrom = null;
+const layerTimer = new WeakMap();
+const clearDrag = ov => { const s = ov.querySelector('.modal'); ov.classList.remove('dragging'); s.style.transform = ''; ov.style.removeProperty('--dim'); };
+function openLayer(ov) {
+  clearTimeout(layerTimer.get(ov));
+  layerFrom = document.activeElement && document.activeElement.matches(':focus-visible') ? document.activeElement : null;   // 只有用鍵盤時才把焦點還回去
+  clearDrag(ov); ov.classList.remove('closing'); ov.hidden = false;
+  ov.querySelector('.modal').scrollTop = 0;
+  layer = ov;
+  document.documentElement.style.overflow = 'hidden';
+  [$('.top'), $('#main')].forEach(x => x.inert = true);
+  if (!(history.state && history.state.sheet)) history.pushState({ sheet: true }, '');
+}
+function hideLayer() {
+  const ov = layer; if (!ov) return;
+  layer = null;
+  $('#sugg').hidden = true; S.editing = null;
+  document.documentElement.style.overflow = '';
+  [$('.top'), $('#main')].forEach(x => x.inert = false);
+  if (document.activeElement && ov.contains(document.activeElement)) document.activeElement.blur();
+  if (layerFrom && layerFrom.isConnected) layerFrom.focus({ preventScroll: true });
+  const done = () => { ov.hidden = true; ov.classList.remove('closing'); clearDrag(ov); };
+  if (reduced()) return done();
+  ov.classList.remove('dragging'); ov.classList.add('closing');
+  layerTimer.set(ov, setTimeout(done, 270));
+}
+function closeLayer() {
+  if (!layer) return;
+  hideLayer();
+  if (history.state && history.state.sheet) { skipPop = true; history.back(); }
+}
+addEventListener('popstate', () => {
+  if (skipPop) { skipPop = false; if (layer) history.pushState({ sheet: true }, ''); return; }   // 剛關掉又馬上打開另一個面板
+  hideLayer();
+});
+// 按住把手或標題往下拖就能關閉；拖不夠遠會彈回去（只有手機的底部面板）
+function enableDrag(ov) {
+  const sheet = ov.querySelector('.modal');
+  let d = null;
+  sheet.addEventListener('pointerdown', e => {
+    if (layer !== ov || e.button || !matchMedia('(max-width: 640px)').matches) return;
+    if (!e.target.closest('.grab, h2') || e.target.closest('button')) return;
+    d = { y: e.clientY, dy: 0, lastY: e.clientY, lastT: e.timeStamp, v: 0, h: sheet.offsetHeight };
+    sheet.setPointerCapture(e.pointerId);
+  });
+  sheet.addEventListener('pointermove', e => {
+    if (!d) return;
+    const dt = e.timeStamp - d.lastT;
+    if (dt > 0) d.v = (e.clientY - d.lastY) / dt;
+    d.lastY = e.clientY; d.lastT = e.timeStamp; d.dy = Math.max(0, e.clientY - d.y);
+    ov.classList.add('dragging');
+    sheet.style.transform = `translateY(${d.dy}px)`;
+    ov.style.setProperty('--dim', Math.round(100 - Math.min(1, d.dy / d.h) * 90) + '%');
+  });
+  const end = e => {
+    if (!d) return;
+    const { dy, v, h } = d, idle = e.timeStamp - d.lastT > 80;    // 停住再放開不算甩動
+    d = null;
+    if (e.type === 'pointerup' && (dy > h * 0.35 || (dy > 24 && v > 0.5 && !idle))) closeLayer();
+    else clearDrag(ov);
+  };
+  sheet.addEventListener('pointerup', end);
+  sheet.addEventListener('pointercancel', end);
+}
+['#overlay', '#panel'].forEach(sel => {
+  const ov = $(sel); let down = null;
+  enableDrag(ov);
+  ov.addEventListener('pointerdown', e => { down = e.target; });
+  ov.addEventListener('click', e => { if (e.target === ov && down === ov && layer === ov) closeLayer(); });    // 點面板外面＝關閉
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && layer) closeLayer(); });
 
 /* ---------- 新增／編輯表單 ---------- */
 const curType = () => document.querySelector('input[name=type]:checked').value;
 function openForm(id) {
   const t = id ? S.trades.find(x => x.id === id) : null;
-  S.editing = t || null; S.feeTouched = false; S.autoName = ''; $('#sugg').hidden = true;
+  const warn = !!t && S.calc.rows.some(r => r.id === id && r.warn);
+  S.feeTouched = false; S.autoName = ''; $('#sugg').hidden = true;
   $('#formTitle').textContent = t ? '編輯交易' : '新增交易';
-  $('#delBtn').hidden = !t; $('#delBtn').textContent = '刪除';
+  $('#delBtn').hidden = !t;
   $('#saveNextBtn').hidden = !!t;
   document.querySelector(`input[name=type][value="${t ? t.type : '普通買進'}"]`).checked = true;
   F('fDate').value = t ? t.date : (S.lastDate || today());
@@ -748,19 +941,11 @@ function openForm(id) {
   F('fPrice').value = t ? t.price : ''; F('fQty').value = t ? t.qty : '';
   F('fFee').value = t ? t.fee : ''; F('fTax').value = t ? t.tax : ''; F('fNote').value = t ? t.note : '';
   F('fPnl').value = t && t.pnlManual != null ? t.pnlManual : ''; F('fCostPx').value = '';
-  const ov = $('#overlay'); ov.classList.remove('closing'); ov.hidden = false;
-  document.body.style.overflow = 'hidden';
+  openLayer($('#overlay'));
+  S.editing = t || null;
   updatePreview(!t);
-  if (matchMedia('(min-width: 641px)').matches || t) setTimeout(() => F(t ? 'fPrice' : 'fCode').focus(), 60);
-}
-function closeForm() {
-  const ov = $('#overlay');
-  if (ov.hidden) return;
-  $('#sugg').hidden = true; S.editing = null;
-  document.body.style.overflow = '';
-  if (reduced()) { ov.hidden = true; return; }
-  ov.classList.add('closing');
-  setTimeout(() => { ov.hidden = true; ov.classList.remove('closing'); }, 210);
+  const target = warn ? 'fPnl' : matchMedia('(min-width: 641px)').matches ? (t ? 'fPrice' : 'fCode') : '';   // 手機上不自動跳出鍵盤，除非是來補損益的
+  if (target) setTimeout(() => { if (layer !== $('#overlay')) return; F(target).focus({ preventScroll: true }); if (warn) F(target).scrollIntoView({ block: 'center' }); }, 60);
 }
 // 用真正的計算流程「假裝」多這一筆賣出，看它的自動損益（會考慮日期先後與先進先出）
 function estimateSell(code, date, price, qty, fee, tax) {
@@ -806,6 +991,7 @@ function updatePreview(auto) {
   $('#preview').innerHTML = lines.join('<br>') || '填入價格與數量後會顯示現金流';
 }
 function saveForm(keepOpen) {
+  if (layer !== $('#overlay')) return;          // 關閉途中又按到儲存，不要重複記帳
   const form = F('form');
   if (!form.reportValidity()) return;
   const t = {
@@ -829,7 +1015,7 @@ function saveForm(keepOpen) {
     F('fCode').value = ''; F('fName').value = ''; F('fPrice').value = ''; F('fQty').value = '';
     F('fFee').value = ''; F('fTax').value = ''; F('fNote').value = ''; F('fPnl').value = ''; S.feeTouched = false;
     updatePreview(true); F('fCode').focus();
-  } else closeForm();
+  } else closeLayer();
   scheduleRender();
 }
 
@@ -839,12 +1025,6 @@ const THEME_ICON = {
   auto: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>',
   light: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M2.5 12h2M19.5 12h2M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>',
   dark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.6 6.6 0 0 0 9.7 9.7z"/></svg>',
-};
-// 設定頁的預覽小色塊（刻意寫死兩種主題的顏色，才看得出差別）
-const THEME_SWATCH = {
-  auto: '<i style="background:#f4f4f2"></i><i style="background:#121211"></i>',
-  light: '<i style="background:#f4f4f2"></i><i style="background:#fcfcfb;border-left:6px solid #2a78d6"></i>',
-  dark: '<i style="background:#121211"></i><i style="background:#1a1a19;border-left:6px solid #3987e5"></i>',
 };
 const sysDark = matchMedia('(prefers-color-scheme: dark)');
 function getTheme() { const t = localStorage.getItem('stockapp:theme'); return t === 'light' || t === 'dark' ? t : 'auto'; }
@@ -868,10 +1048,6 @@ F('themeBtn').addEventListener('click', () => {
 });
 // 風格（玻璃／經典）
 const STYLES = { glass: '玻璃', classic: '經典' };
-const STYLE_SWATCH = {
-  glass: '<i style="background:radial-gradient(circle at 20% 20%,#9db4ff,transparent 60%),radial-gradient(circle at 90% 90%,#f7a8d0,transparent 60%),#e8ecf8;display:grid;place-items:center"><b style="width:60%;height:55%;border-radius:6px;background:rgba(255,255,255,.55);border:1px solid #fff"></b></i>',
-  classic: '<i style="background:#f4f4f2;display:grid;place-items:center"><b style="width:60%;height:55%;border-radius:6px;background:#fcfcfb;border:1px solid #e4e3df"></b></i>',
-};
 function getStyle() { return localStorage.getItem('stockapp:style') === 'classic' ? 'classic' : 'glass'; }
 // 手機瀏覽器上方狀態列的顏色
 function setBarColor() {
@@ -893,9 +1069,7 @@ applyStyle(getStyle(), false);
 /* ---------- 事件 ---------- */
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b && b.dataset.view !== S.view) go(b.dataset.view); });
 $('#addBtn').addEventListener('click', () => openForm());
-$('#cancelBtn').addEventListener('click', closeForm);
-$('#overlay').addEventListener('mousedown', e => { if (e.target.id === 'overlay') closeForm(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#overlay').hidden) closeForm(); });
+$('#cancelBtn').addEventListener('click', closeLayer);
 $('#form').addEventListener('submit', e => { e.preventDefault(); saveForm(false); });
 $('#saveNextBtn').addEventListener('click', () => saveForm(true));
 $('#typeseg').addEventListener('change', () => updatePreview(true));
@@ -938,50 +1112,74 @@ F('fCostPx').addEventListener('input', () => {
 });
 ['fFee', 'fTax'].forEach(id => F(id).addEventListener('input', () => { S.feeTouched = true; updatePreview(false); }));
 $('#delBtn').addEventListener('click', () => {
-  const b = $('#delBtn');
-  if (b.textContent !== '確定刪除？') { b.textContent = '確定刪除？'; return; }
-  deleteTrade(S.editing.id); closeForm(); toast('已刪除');
+  const t = S.editing; if (!t) return;
+  deleteTrade(t.id); closeLayer();
+  toast(`已刪除 ${t.code} ${t.type}`, { action: '復原', onAction: () => { S.flashId = t.id; St.bulk([{ type: 'put', c: 'trades', obj: t, keepTime: true }]); } });
 });
 
 const main = $('#main');
-main.addEventListener('click', async e => {
-  const tp = e.target.closest('[data-theme-pick]'); if (tp) return applyTheme(tp.dataset.themePick, true);
-  const sp = e.target.closest('[data-style-pick]'); if (sp) return applyStyle(sp.dataset.stylePick, true);
-  const ed = e.target.closest('[data-edit]'); if (ed) return openForm(ed.dataset.edit);
-  const gt = e.target.closest('[data-goto]'); if (gt) return go(gt.dataset.goto);
-  const rg = e.target.closest('[data-range]'); if (rg) { S.cum.range = rg.dataset.range; S.anim = true; return render(); }
-  const sb = e.target.closest('[data-stock]'); if (sb) { S.sel = S.sel === sb.dataset.stock ? null : sb.dataset.stock; return render(); }
-  const mb = e.target.closest('[data-metric]'); if (mb) { S.rep.metric = mb.dataset.metric; S.anim = true; return render(); }
-  const act = e.target.closest('[data-act]'); if (!act) return;
-  const a = act.dataset.act;
-  if (a === 'saveSettings') {
-    const v = id => parseFloat(F(id).value);
-    const s = { discount: v('sDisc') / 10, minFee: v('sMin'), dcaFee: v('sDca'), stockTax: v('sStax') / 100, etfTax: v('sEtax') / 100, bondTax: (F('sBtax').value === '' ? 0 : v('sBtax')) / 100,
-      method: F('sMethod').value, capital: F('sCap').value === '' ? 0 : v('sCap'), capitalPnl: F('sCapPnl').checked ? 1 : 0, warnLevel: F('sWarn').value === '' ? 0 : v('sWarn'),
-      waterEtf: [...document.querySelectorAll('.etfck:checked')].map(x => x.value).join(',') };
-    if (Object.values(s).some(x => typeof x === 'number' && (isNaN(x) || x < 0))) return toast('請檢查數字欄位', true);
-    saveSettings(s); toast('設定已儲存');
+async function onClick(e) {
+  const pick = a => e.target.closest(`[data-${a}]`);
+  let el;
+  if (el = pick('theme-pick')) return applyTheme(el.dataset.themePick, true);
+  if (el = pick('style-pick')) return applyStyle(el.dataset.stylePick, true);
+  if (el = pick('edit')) return openForm(el.dataset.edit);
+  if (el = pick('panel')) return openPanel(el.dataset.panel);
+  if (el = pick('month')) { S.f.month = el.dataset.month; S.f.type = ''; return go('records'); }        // 月報表 → 那個月的交易
+  if (el = pick('type')) { S.f.type = el.dataset.type; if (S.f.type === 'warn') S.f.month = S.f.keepMonth = ''; return paintRecords(); }
+  if (el = pick('range')) { S.cum.range = el.dataset.range; S.anim = 'chart'; return render(); }
+  if (el = pick('stock')) { S.sel = S.sel === el.dataset.stock ? null : el.dataset.stock; return render(); }
+  if (el = pick('metric')) { S.rep.metric = el.dataset.metric; S.anim = 'chart'; return render(); }
+  if (el = pick('act')) return act(el.dataset.act);
+}
+async function act(a) {
+  const v = id => parseFloat(F(id).value) || 0, blank = id => F(id).value.trim() === '';
+  const save = s => {
+    if (Object.values(s).some(x => typeof x === 'number' && x < 0)) return toast('請檢查數字欄位', { err: true });
+    saveSettings(s); closeLayer(); toast('設定已儲存');
+  };
+  if (a === 'closePanel') closeLayer();
+  else if (a === 'saveFees') {
+    if (layer !== $('#panel')) return;
+    if (['sDisc', 'sMin', 'sDca', 'sStax', 'sEtax'].some(blank)) return toast('有欄位還沒填', { err: true });
+    save({ discount: v('sDisc') / 10, minFee: v('sMin'), dcaFee: v('sDca'), stockTax: v('sStax') / 100, etfTax: v('sEtax') / 100, bondTax: v('sBtax') / 100, method: F('sMethod').value });
+  } else if (a === 'saveWater') {
+    if (layer !== $('#panel')) return;
+    save({ capital: v('sCap'), warnLevel: v('sWarn'), capitalPnl: F('sCapPnl').checked ? 1 : 0, waterEtf: [...document.querySelectorAll('.etfck:checked')].map(x => x.value).join(',') });
+  } else if (a === 'warns') {
+    const list = S.calc.rows.filter(r => r.warn);
+    if (list.length === 1) return openForm(list[0].id);
+    S.f.type = 'warn'; S.f.month = ''; go('records');
   } else if (a === 'previewImport') {
     S.importRows = buildImportText(F('csvText').value, S.trades, S.settings);
     $('#importPreview').innerHTML = importPreviewHtml();
   } else if (a === 'doImport') {
-    doImport();
+    if (layer === $('#panel')) doImport();
   } else if (a === 'backup') {
     download(`股票帳備份-${today()}.json`, backupJson(S.trades, St.get('settings', 'main') || {}));
     toast('已下載備份');
   } else if (a === 'signout') {
     await St.signOut();
   }
+}
+main.addEventListener('click', onClick);
+$('#panel').addEventListener('click', onClick);
+main.addEventListener('change', e => {
+  if (e.target.dataset.f === 'month') { S.f.month = e.target.value; if (S.f.q) S.f.keepMonth = S.f.month; paintRecords(); }
+  if (e.target.dataset.rep === 'year') { S.rep.year = e.target.value; S.anim = 'chart'; render(); }
 });
-main.addEventListener('change', async e => {
-  if (e.target.classList && e.target.classList.contains('etfck')) {          // 勾選 ETF 時，即時預覽持股成本（還沒儲存）
+// 搜尋：注音還沒選字時先不篩選
+const onSearch = e => { if (e.target.id !== 'q' || e.isComposing) return; setSearch(e.target.value); paintRecords(); };
+main.addEventListener('input', onSearch);
+main.addEventListener('compositionend', onSearch);
+main.addEventListener('keydown', e => { if (e.target.id === 'q' && e.key === 'Enter' && !e.isComposing) e.target.blur(); });
+$('#panel').addEventListener('change', async e => {
+  if (e.target.classList.contains('etfck')) {          // 勾選 ETF 時，即時預覽持股成本（還沒儲存）
     const list = [...document.querySelectorAll('.etfck:checked')].map(x => x.value);
     $('#sysLabel').textContent = '個股' + (list.length ? '＋' + list.join('、') : '');
     $('#sysCost').textContent = int(waterData(list).holdCost);
     return;
   }
-  const f = e.target.dataset.f; if (f) { S.f[f] = e.target.value; render(); }
-  if (e.target.dataset.rep === 'year') { S.rep.year = e.target.value; S.anim = true; render(); }
   if (e.target.id === 'impFile' && e.target.files[0]) {
     const file = e.target.files[0]; e.target.value = '';
     S.importRows = { loading: true }; $('#importPreview').innerHTML = importPreviewHtml();
@@ -991,15 +1189,16 @@ main.addEventListener('change', async e => {
   }
 });
 
+history.scrollRestoration = 'manual';
 let lastW = innerWidth, rzT;
 addEventListener('resize', () => {
   moveInk();
   clearTimeout(rzT);
-  rzT = setTimeout(() => { if (Math.abs(innerWidth - lastW) > 20) { lastW = innerWidth; if ($('#overlay').hidden) render(); } }, 180);   // 轉橫向時重畫圖表
+  rzT = setTimeout(() => { if (Math.abs(innerWidth - lastW) > 20) { lastW = innerWidth; if (!layer) render(); } }, 180);   // 轉橫向時重畫圖表
 });
 
 /* ---------- 啟動 ---------- */
-St.onError(e => { console.error(e); toast('同步發生問題：' + (e.code || e.message || e), true); });
+St.onError(e => { console.error(e); toast('同步發生問題：' + (e.code || e.message || e), { err: true }); });
 St.subscribe(refresh);
 render();
 St.init(user => {
@@ -1010,13 +1209,13 @@ St.init(user => {
     gate.classList.remove('hide');
     return;
   }
-  S.anim = true;
+  S.anim = 'page';
   gate.classList.add('hide');
 }).catch(e => {
   $('#gateMsg').textContent = '啟動失敗：' + (e.message || e) + '（第一次開啟需要網路）';
 });
 $('#signinBtn').addEventListener('click', async () => {
-  try { await St.signIn(); } catch (e) { toast('登入失敗：' + (e.code || e.message), true); }
+  try { await St.signIn(); } catch (e) { toast('登入失敗：' + (e.code || e.message), { err: true }); }
 });
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
