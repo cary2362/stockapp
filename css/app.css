@@ -83,6 +83,7 @@ html.theming *, html.theming *::before, html.theming *::after {
   transition: background-color .35s ease, color .35s ease, border-color .35s ease, fill .35s ease, stroke .35s ease, box-shadow .35s ease !important;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+button, label, select { touch-action: manipulation; }
 html, body { margin: 0; }
 /* 不讓整頁左右滑動（有東西太寬時，只在它自己的框裡捲動） */
 html, body { overflow-x: hidden; overflow-x: clip; max-width: 100%; }
@@ -250,11 +251,15 @@ select:focus, input:focus, textarea:focus { outline: none; border-color: var(--a
 .hint { font-size: 13px; color: var(--text-2); }
 
 /* ---- modal / bottom sheet ---- */
-.overlay { position: fixed; inset: 0; background: color-mix(in srgb, var(--scrim) var(--dim, 100%), transparent); z-index: 20; display: flex; align-items: flex-start; justify-content: center; padding: 24px 12px; overflow-y: auto; overscroll-behavior: contain; animation: fade .2s ease; }
+.overlay { position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-start; justify-content: center; padding: 24px 12px; overflow-y: auto; overscroll-behavior: contain; }
+/* 變暗的遮罩獨立一層：淡入淡出只動它，不會連面板一起重算 */
+.scrim { position: fixed; inset: 0; background: var(--scrim); pointer-events: none; animation: fade .2s ease; }
 .overlay[hidden] { display: none; }
-.overlay.closing { animation: fadeOut .26s ease forwards; }
-.modal { background: var(--surface); border-radius: 18px; width: 100%; max-width: 460px; padding: 18px; border: 1px solid var(--line); box-shadow: var(--shadow-lg); animation: pop .26s var(--spring); }
-.overlay.closing .modal { animation: popOut .26s ease forwards; }
+.overlay.closing { pointer-events: none; }          /* 關閉途中點得到後面的清單，不會吃掉下一次點擊 */
+.overlay.closing .scrim { animation: fadeOut .22s ease forwards; }
+.modal { position: relative; background: var(--surface); border-radius: 18px; width: 100%; max-width: 460px; padding: 18px; border: 1px solid var(--line); box-shadow: var(--shadow-lg); animation: pop .26s var(--spring); }
+.modal:focus { outline: none; }
+.overlay.closing .modal { animation: popOut .22s ease forwards; }
 .modal h2 { margin: 0 0 14px; font-size: 18px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .grab { display: none; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -274,8 +279,8 @@ select:focus, input:focus, textarea:focus { outline: none; border-color: var(--a
 .preview { background: color-mix(in srgb, var(--text) 5%, transparent); border-radius: 10px; padding: 8px 12px; font-size: 13.5px; margin-bottom: 12px; line-height: 1.7; }
 .row-end { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; align-items: center; }
 .row-end .grow { margin-right: auto; }
-.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; width: max-content; background: var(--text); color: var(--bg); padding: 11px 18px; border-radius: 14px; z-index: 40; font-size: 14px; max-width: 90vw; box-shadow: var(--shadow-lg); animation: toastIn .32s var(--spring); }
-.toast button { border: 0; background: none; padding: 6px 4px; margin: -6px -4px; color: inherit; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; white-space: nowrap; }
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; width: max-content; background: var(--text); color: var(--bg); padding: 11px 18px; border-radius: 14px; z-index: 40; font-size: 14px; max-width: 90vw; box-shadow: var(--shadow-lg); pointer-events: none; animation: toastIn .32s var(--spring); }
+.toast button { pointer-events: auto; border: 0; background: none; padding: 6px 4px; margin: -6px -4px; color: inherit; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; white-space: nowrap; }
 .toast.err { background: var(--err-bg); color: var(--err-ink); }
 .toast[hidden] { display: none; }
 textarea.csv { width: 100%; min-height: 110px; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; }
@@ -416,7 +421,7 @@ button.item:active, button.row-btn:active { background: var(--press); transition
   .btn.add { position: fixed; right: 16px; bottom: calc(78px + env(safe-area-inset-bottom)); height: 54px; padding: 0 20px 0 16px; border-radius: 19px; font-size: 16px; font-weight: 700; box-shadow: 0 10px 26px color-mix(in srgb, var(--accent) 42%, transparent); }
   .btn.add:active { transform: scale(.93); }
   .btn.add { transition: transform .3s var(--ease), opacity .2s; }
-  .top[inert] .btn.add { opacity: 0; }
+  .sheeting .btn.add { opacity: 0; }
   body[data-view="settings"] .btn.add { display: none; }
   .tabs {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; flex: none; overflow: visible;
@@ -443,12 +448,12 @@ button.item:active, button.row-btn:active { background: var(--press); transition
   .seg .lg { display: none; }
   .seg .sh { display: inline; }
   /* 新增交易：從底部滑出 */
-  .overlay { align-items: flex-end; padding: 0; }
-  .modal { max-width: none; border-radius: 20px 20px 0 0; border-bottom: 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; animation: sheetUp .44s var(--ease-ios); transition: transform .42s var(--ease-ios); }
+  .overlay { align-items: flex-end; padding: 0; overflow: hidden; }
+  .modal { max-width: none; border-radius: 20px 20px 0 0; border-bottom: 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; will-change: transform; animation: sheetUp .38s var(--ease-ios); transition: transform .36s var(--ease-ios); }
   .overlay.dragging .modal { transition: none; }
   /* 把手和標題都可以往下拖來關閉 */
   .grab, .modal h2 { touch-action: none; user-select: none; -webkit-user-select: none; }
-  .overlay.closing .modal { animation: sheetDown .27s cubic-bezier(.4,0,.7,1) forwards; }
+  .overlay.closing .modal { animation: sheetDown .22s cubic-bezier(.4,0,.7,1) forwards; }
   .grab { display: grid; place-items: center; height: 24px; margin: -8px -16px 0; cursor: grab; }
   .grab::before { content: ""; width: 40px; height: 5px; border-radius: 9px; background: color-mix(in srgb, var(--text-3) 50%, transparent); transition: width .24s var(--ease), background .24s; }
   .dragging .grab::before { width: 52px; background: var(--text-3); }
@@ -477,6 +482,7 @@ button.item:active, button.row-btn:active { background: var(--press); transition
   --surface-2: rgba(255,255,255,.4);
   --line: rgba(30,40,80,.09);
   --glass-bar: rgba(246,247,252,.68);
+  --sheet: #f3f4fb; --sheet-glow: radial-gradient(130% 70% at 100% 0, rgba(175,135,255,.2), transparent 60%);
   --glass-edge: rgba(255,255,255,.85);
   --glass-hi: rgba(255,255,255,.6);
   --glass-ink: rgba(255,255,255,.85);
@@ -498,6 +504,7 @@ button.item:active, button.row-btn:active { background: var(--press); transition
   --surface-2: rgba(255,255,255,.09);
   --line: rgba(255,255,255,.09);
   --glass-bar: rgba(18,21,38,.62);
+  --sheet: #14172a; --sheet-glow: radial-gradient(130% 70% at 100% 0, rgba(120,90,255,.2), transparent 60%);
   --glass-edge: rgba(255,255,255,.14);
   --glass-hi: rgba(255,255,255,.07);
   --glass-ink: rgba(255,255,255,.14);
@@ -517,6 +524,7 @@ button.item:active, button.row-btn:active { background: var(--press); transition
     --surface-2: rgba(255,255,255,.09);
     --line: rgba(255,255,255,.09);
     --glass-bar: rgba(18,21,38,.62);
+    --sheet: #14172a; --sheet-glow: radial-gradient(130% 70% at 100% 0, rgba(120,90,255,.2), transparent 60%);
     --glass-edge: rgba(255,255,255,.14);
     --glass-hi: rgba(255,255,255,.07);
     --glass-ink: rgba(255,255,255,.14);
@@ -590,11 +598,17 @@ button.item:active, button.row-btn:active { background: var(--press); transition
     background: var(--glass-bar); border-top: 1px solid var(--glass-edge);
     backdrop-filter: blur(28px) saturate(180%); -webkit-backdrop-filter: blur(28px) saturate(180%);
   }
-  :root[data-style="glass"] .modal { border: 0; border-top: 1px solid var(--glass-edge); }
-  :root[data-style="glass"] .modal .foot {
-    background: var(--glass-bar); border-top-color: var(--line);
-    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+  /* 手機的底部面板用不透明的底色：整片模糊邊滑邊算，手機會掉格 */
+  :root[data-style="glass"] .modal {
+    border: 0; border-top: 1px solid var(--glass-edge); background: var(--sheet-glow), var(--sheet);
+    backdrop-filter: none; -webkit-backdrop-filter: none;
   }
+  :root[data-style="glass"] .modal .foot { background: var(--sheet); border-top-color: var(--line); }
+  :root[data-style="glass"] .sugg { background: var(--sheet); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  /* 面板打開時，後面被遮住的分頁列、頂部列也先不要模糊 */
+  :root[data-style="glass"].sheeting .tabs { background: var(--sheet); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  :root[data-style="glass"].sheeting .top::before { background: var(--sheet); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  :root[data-style="glass"] .toast:not(.err) { background: color-mix(in srgb, var(--text) 92%, var(--bg)); backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 /* 不支援模糊的瀏覽器：改用不透明底色，維持可讀性 */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -603,8 +617,7 @@ button.item:active, button.row-btn:active { background: var(--press); transition
 }
 @media (max-width: 640px) {
   :root[data-style="glass"] .btn.add {
-    background: color-mix(in srgb, var(--accent) 86%, transparent); border-color: rgba(255,255,255,.35);
-    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    border-color: rgba(255,255,255,.35);
     box-shadow: 0 12px 28px color-mix(in srgb, var(--accent) 40%, transparent), inset 0 1px 0 rgba(255,255,255,.35);
   }
 }

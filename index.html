@@ -21,7 +21,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="css/app.css?v=2.3.0">
+  <link rel="stylesheet" href="css/app.css?v=2.3.1">
 </head>
 <body>
 <div id="gate" class="gate">
@@ -51,7 +51,8 @@
 <main id="main"></main>
 
 <div class="overlay" id="overlay" hidden>
-  <form class="modal" id="form" autocomplete="off" role="dialog" aria-modal="true" aria-labelledby="formTitle">
+  <div class="scrim"></div>
+  <form class="modal" id="form" tabindex="-1" autocomplete="off" role="dialog" aria-modal="true" aria-labelledby="formTitle">
     <div class="grab" aria-hidden="true"></div>
     <h2 id="formTitle">新增交易</h2>
     <div class="typeseg" id="typeseg">
@@ -88,7 +89,8 @@
 </div>
 <!-- 設定的各個子頁（費用、水位、匯入）從底部滑出 -->
 <div class="overlay" id="panel" hidden>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
+  <div class="scrim"></div>
+  <div class="modal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
     <div class="grab" aria-hidden="true"></div>
     <h2><span id="panelTitle"></span><button type="button" class="iconbtn" data-act="closePanel" aria-label="關閉"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></h2>
     <div id="panelBody"></div>
@@ -96,6 +98,6 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script type="module" src="js/app.js?v=2.3.0"></script>
+<script type="module" src="js/app.js?v=2.3.1"></script>
 </body>
 </html>

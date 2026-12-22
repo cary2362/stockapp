@@ -20,7 +20,7 @@ const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FMT = { int, signed, pct: v => pct(v) };
 const counter = (v, fmt) => `<span data-count="${v}" data-fmt="${fmt}">${FMT[fmt](v)}</span>`;
 
-const VERSION = '2.3.0';                    // 和 sw.js、index.html 的版本號一起改
+const VERSION = '2.3.1';                    // 和 sw.js、index.html 的版本號一起改
 const VIEWS = ['overview', 'records', 'report', 'hold', 'settings'];   // 順序＝分頁列的順序，決定換頁往哪邊滑
 const svg = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ICON = {
@@ -854,17 +854,18 @@ function doImport() {
 
 /* ---------- 底部面板（新增交易、設定子頁共用） ----------
    打開時在瀏覽紀錄多放一格，手機按返回鍵就只會關掉面板，不會離開 App */
-let layer = null, skipPop = false, layerFrom = null;
+let layer = null, skipPop = false, layerFrom = null, openedAt = 0;
 const layerTimer = new WeakMap();
-const clearDrag = ov => { const s = ov.querySelector('.modal'); ov.classList.remove('dragging'); s.style.transform = ''; ov.style.removeProperty('--dim'); };
+const clearDrag = ov => { const s = ov.querySelector('.modal'); ov.classList.remove('dragging'); s.style.transform = ''; ov.querySelector('.scrim').style.opacity = ''; };
 function openLayer(ov) {
   clearTimeout(layerTimer.get(ov));
   layerFrom = document.activeElement && document.activeElement.matches(':focus-visible') ? document.activeElement : null;   // 只有用鍵盤時才把焦點還回去
   clearDrag(ov); ov.classList.remove('closing'); ov.hidden = false;
   ov.querySelector('.modal').scrollTop = 0;
-  layer = ov;
+  layer = ov; openedAt = performance.now();
+  document.documentElement.classList.add('sheeting');
   document.documentElement.style.overflow = 'hidden';
-  [$('.top'), $('#main')].forEach(x => x.inert = true);
+  if (document.activeElement && !ov.contains(document.activeElement)) document.activeElement.blur();
   if (!(history.state && history.state.sheet)) history.pushState({ sheet: true }, '');
 }
 function hideLayer() {
@@ -872,13 +873,12 @@ function hideLayer() {
   layer = null;
   $('#sugg').hidden = true; S.editing = null;
   document.documentElement.style.overflow = '';
-  [$('.top'), $('#main')].forEach(x => x.inert = false);
   if (document.activeElement && ov.contains(document.activeElement)) document.activeElement.blur();
   if (layerFrom && layerFrom.isConnected) layerFrom.focus({ preventScroll: true });
-  const done = () => { ov.hidden = true; ov.classList.remove('closing'); clearDrag(ov); };
+  const done = () => { ov.hidden = true; ov.classList.remove('closing'); clearDrag(ov); if (!layer) document.documentElement.classList.remove('sheeting'); };
   if (reduced()) return done();
   ov.classList.remove('dragging'); ov.classList.add('closing');
-  layerTimer.set(ov, setTimeout(done, 270));
+  layerTimer.set(ov, setTimeout(done, 230));
 }
 function closeLayer() {
   if (!layer) return;
@@ -891,7 +891,7 @@ addEventListener('popstate', () => {
 });
 // 按住把手或標題往下拖就能關閉；拖不夠遠會彈回去（只有手機的底部面板）
 function enableDrag(ov) {
-  const sheet = ov.querySelector('.modal');
+  const sheet = ov.querySelector('.modal'), scrim = ov.querySelector('.scrim');
   let d = null;
   sheet.addEventListener('pointerdown', e => {
     if (layer !== ov || e.button || !matchMedia('(max-width: 640px)').matches) return;
@@ -906,7 +906,7 @@ function enableDrag(ov) {
     d.lastY = e.clientY; d.lastT = e.timeStamp; d.dy = Math.max(0, e.clientY - d.y);
     ov.classList.add('dragging');
     sheet.style.transform = `translateY(${d.dy}px)`;
-    ov.style.setProperty('--dim', Math.round(100 - Math.min(1, d.dy / d.h) * 90) + '%');
+    scrim.style.opacity = 1 - Math.min(1, d.dy / d.h) * 0.9;
   });
   const end = e => {
     if (!d) return;
@@ -921,10 +921,18 @@ function enableDrag(ov) {
 ['#overlay', '#panel'].forEach(sel => {
   const ov = $(sel); let down = null;
   enableDrag(ov);
+  // 面板還在滑上來時的點擊不算：多半是在清單上連點兩下，別當成「點外面＝關閉」或誤按欄位
+  ['mousedown', 'click'].forEach(t => ov.addEventListener(t, e => {
+    if (e.isTrusted && e.detail && performance.now() - openedAt < 350) { e.preventDefault(); e.stopPropagation(); }
+  }, true));
   ov.addEventListener('pointerdown', e => { down = e.target; });
   ov.addEventListener('click', e => { if (e.target === ov && down === ov && layer === ov) closeLayer(); });    // 點面板外面＝關閉
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && layer) closeLayer(); });
+// 面板打開時，Tab 鍵不會跑到後面的頁面（不用 inert：清單長的時候整頁樣式要重算，開關面板會頓一下）
+document.addEventListener('focusin', e => {
+  if (layer && !layer.contains(e.target) && !e.target.closest('#toast')) layer.querySelector('.modal').focus({ preventScroll: true });
+});
 
 /* ---------- 新增／編輯表單 ---------- */
 const curType = () => document.querySelector('input[name=type]:checked').value;
