@@ -75,10 +75,9 @@
     --ok: #3ccf95; --pending: #f0b429;
   }
 }
-/* 切換主題時讓顏色平順過渡 */
-html.theming *, html.theming *::before, html.theming *::after {
-  transition: background-color .35s ease, color .35s ease, border-color .35s ease, fill .35s ease, stroke .35s ease, box-shadow .35s ease !important;
-}
+/* 切換外觀：把整個畫面當成一張圖淡入淡出，不用每個元件各自變色（手機才不會掉格） */
+html.theming *, html.theming *::before, html.theming *::after { transition: none !important; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .22s; animation-timing-function: ease; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 button, label, select { touch-action: manipulation; }
 html, body { margin: 0; }

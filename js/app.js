@@ -27,7 +27,7 @@ const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FMT = { int, signed, pct, n: raw.int };        // n＝筆數，不用隱藏
 const counter = (v, fmt) => S.hide && (fmt === 'int' || fmt === 'signed') ? FMT[fmt](v) : `<span data-count="${v}" data-fmt="${fmt}">${FMT[fmt](v)}</span>`;
 
-const VERSION = '2.5.0';                    // 和 sw.js、index.html 的版本號一起改
+const VERSION = '2.5.1';                    // 和 sw.js、index.html 的版本號一起改
 const VIEWS = ['overview', 'records', 'report', 'hold', 'settings'];   // 順序＝分頁列的順序，決定換頁往哪邊滑
 const svg = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ICON = {
@@ -1246,12 +1246,26 @@ const THEME_ICON = {
 const sysDark = matchMedia('(prefers-color-scheme: dark)');
 function getTheme() { const t = localStorage.getItem('stockapp:theme'); return t === 'light' || t === 'dark' ? t : 'auto'; }
 const isDark = () => { const t = getTheme(); return t === 'dark' || (t === 'auto' && sysDark.matches); };
-let themeT;
-function applyTheme(t, animate) {
+// 換外觀：先拍下舊畫面，一次換好顏色，再整張淡過去；不支援的瀏覽器直接換
+let fading = null;
+function restyle(change, animate) {
   const root = document.documentElement;
-  if (animate && !reduced()) { root.classList.add('theming'); clearTimeout(themeT); themeT = setTimeout(() => root.classList.remove('theming'), 420); }
-  if (t === 'auto') { localStorage.removeItem('stockapp:theme'); root.removeAttribute('data-theme'); }
-  else { localStorage.setItem('stockapp:theme', t); root.setAttribute('data-theme', t); }
+  if (!animate) return change();
+  if (fading) fading.skipTransition();                   // 連點時不排隊
+  root.classList.add('theming');
+  const end = () => root.classList.remove('theming');
+  if (reduced() || !document.startViewTransition) { change(); void root.offsetWidth; return end(); }
+  const vt = fading = document.startViewTransition(change);
+  vt.ready.catch(() => {});
+  vt.finished.finally(() => { if (fading === vt) { fading = null; end(); } });
+}
+function applyTheme(t, animate) {
+  if (t === 'auto') localStorage.removeItem('stockapp:theme'); else localStorage.setItem('stockapp:theme', t);      // 先記住選擇，連點才不會漏掉
+  restyle(() => setTheme(t), animate);
+}
+function setTheme(t) {
+  const root = document.documentElement;
+  if (t === 'auto') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', t);
   setBarColor();
   const b = F('themeBtn');
   b.innerHTML = THEME_ICON[t];
@@ -1271,9 +1285,9 @@ function setBarColor() {
   const g = getStyle() === 'glass', d = isDark();
   F('themeColor').setAttribute('content', g ? (d ? '#0d1020' : '#eef0f6') : (d ? '#121211' : '#f4f4f2'));
 }
-function applyStyle(v, animate) {
+const applyStyle = (v, animate) => restyle(() => setStyle(v), animate);
+function setStyle(v) {
   const root = document.documentElement;
-  if (animate && !reduced()) { root.classList.add('theming'); clearTimeout(themeT); themeT = setTimeout(() => root.classList.remove('theming'), 420); }
   localStorage.setItem('stockapp:style', v);
   root.setAttribute('data-style', v);
   setBarColor();
