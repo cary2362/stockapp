@@ -21,7 +21,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="css/app.css?v=2.4.0">
+  <link rel="stylesheet" href="css/app.css?v=2.5.0">
 </head>
 <body>
 <div id="gate" class="gate">
@@ -50,35 +50,40 @@
 
 <main id="main"></main>
 
+<!-- 各股票損益：點一列就放大成明細卡 -->
+<div class="overlay" id="stock" hidden>
+  <div class="scrim"></div>
+  <div class="modal" id="stockBody" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="stockTitle"></div>
+</div>
 <div class="overlay" id="overlay" hidden>
   <div class="scrim"></div>
   <form class="modal" id="form" tabindex="-1" autocomplete="off" role="dialog" aria-modal="true" aria-labelledby="formTitle">
     <div class="grab" aria-hidden="true"></div>
     <h2 id="formTitle">新增交易</h2>
     <div class="typeseg" id="typeseg">
+      <span class="ink" aria-hidden="true"></span>
       <label class="buy"><input type="radio" name="type" value="普通買進" checked>普通買進</label>
       <label class="buy"><input type="radio" name="type" value="定期定額買進">定期定額</label>
       <label class="sell"><input type="radio" name="type" value="普通賣出">普通賣出</label>
     </div>
-    <div class="grid2">
+    <div class="grid2 main-fields">
+      <div class="field" style="position:relative"><label for="fCode">股票代碼<b id="fCodeName"></b></label><input type="text" id="fCode" required placeholder="代碼或名稱" autocomplete="off"><div class="sugg" id="sugg" hidden></div></div>
       <div class="field"><label for="fDate">交易日期</label><input type="date" id="fDate" required></div>
-      <div class="field" style="position:relative"><label for="fCode">股票代碼</label><input type="text" id="fCode" required placeholder="代碼或名稱" autocomplete="off"><div class="sugg" id="sugg" hidden></div></div>
-    </div>
-    <div class="field"><label for="fName">名稱（自動帶入，可改）</label><input type="text" id="fName" placeholder="例如 元大台灣50"></div>
-    <div class="grid2">
       <div class="field"><label for="fPrice">價格</label><input type="number" id="fPrice" step="any" min="0" required inputmode="decimal"></div>
       <div class="field"><label for="fQty">數量（股）</label><input type="number" id="fQty" step="1" min="1" required inputmode="numeric"></div>
     </div>
-    <div class="grid2">
-      <div class="field"><label for="fFee">手續費（自動，可改）</label><input type="number" id="fFee" step="any" min="0" inputmode="decimal"></div>
-      <div class="field"><label for="fTax">證交稅（自動，可改）</label><input type="number" id="fTax" step="any" min="0" inputmode="decimal"></div>
-    </div>
-    <div id="pnlBox" class="collapse" hidden>
-      <div class="field"><label for="fPnl">損益（手動輸入；留空＝系統自動算）</label><input type="number" id="fPnl" step="any" inputmode="decimal" placeholder="例如 27363 或 -4028"></div>
-      <div class="field"><label for="fCostPx">不知道損益？輸入當初的買進均價，自動換算（沒含當初的買進手續費）</label><input type="number" id="fCostPx" step="any" min="0" inputmode="decimal"></div>
-    </div>
-    <div class="field"><label for="fNote">備註</label><input type="text" id="fNote"></div>
     <div class="preview" id="preview"></div>
+    <div class="grid2 minor">
+      <div class="field"><label for="fName">名稱<small>自動帶入</small></label><input type="text" id="fName" placeholder="例如 元大台灣50"></div>
+      <div class="field"><label for="fFee">手續費<small>自動，可改</small></label><input type="number" id="fFee" step="any" min="0" inputmode="decimal"></div>
+      <div class="field" id="taxField" hidden><label for="fTax">證交稅<small>自動，可改</small></label><input type="number" id="fTax" step="any" min="0" inputmode="decimal"></div>
+      <div class="field"><label for="fNote">備註</label><input type="text" id="fNote"></div>
+    </div>
+    <details id="pnlBox" class="collapse minor more" hidden>
+      <summary>自己填損益</summary>
+      <div class="field"><label for="fPnl">損益（留空＝系統自動算）</label><input type="number" id="fPnl" step="any" inputmode="decimal" placeholder="例如 27363 或 -4028"></div>
+      <div class="field"><label for="fCostPx">不知道損益？輸入當初的買進均價，自動換算（沒含當初的買進手續費）</label><input type="number" id="fCostPx" step="any" min="0" inputmode="decimal"></div>
+    </details>
     <div class="row-end foot">
       <button type="button" class="btn danger grow" id="delBtn" hidden>刪除</button>
       <button type="button" class="btn" id="cancelBtn">取消</button>
@@ -96,8 +101,8 @@
     <div id="panelBody"></div>
   </div>
 </div>
-<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="js/app.js?v=2.4.0"></script>
+<script type="module" src="js/app.js?v=2.5.0"></script>
 </body>
 </html>
