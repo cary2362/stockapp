@@ -1,7 +1,7 @@
 // Service Worker：讓 App 離線也能開啟
 // - 自己網站的檔案：網路優先（每次向伺服器確認最新版，不吃瀏覽器 10 分鐘快取），離線時用快取
 // - Firebase SDK、Excel 讀取元件（網址含版本號，不會變）：快取優先
-const CACHE = 'stockapp-v2.5.1';
+const CACHE = 'stockapp-v2.5.2';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest',
   './js/app.js', './js/store.js', './js/config.js', './js/calc.js', './js/io.js', './data/stocks.json',

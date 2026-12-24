@@ -21,7 +21,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="css/app.css?v=2.5.1">
+  <link rel="stylesheet" href="css/app.css?v=2.5.2">
 </head>
 <body>
 <div id="gate" class="gate">
@@ -53,7 +53,10 @@
 <!-- 各股票損益：點一列就放大成明細卡 -->
 <div class="overlay" id="stock" hidden>
   <div class="scrim"></div>
-  <div class="modal" id="stockBody" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="stockTitle"></div>
+  <!-- 兩層外框負責裁切：外層裁上緣、內層裁下緣，放大時只要移動圖層，不用重畫 -->
+  <div class="cut cut-t"><div class="cut">
+    <div class="modal" id="stockBody" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="stockTitle"></div>
+  </div></div>
 </div>
 <div class="overlay" id="overlay" hidden>
   <div class="scrim"></div>
@@ -103,6 +106,6 @@
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="js/app.js?v=2.5.1"></script>
+<script type="module" src="js/app.js?v=2.5.2"></script>
 </body>
 </html>

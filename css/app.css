@@ -262,6 +262,10 @@ select:focus, input:focus, textarea:focus { outline: none; border-color: var(--a
 #stock { align-items: center; padding: 16px 12px; overflow: hidden; }
 #stock .modal { max-width: 560px; max-height: min(84dvh, 760px); padding: 0 16px 16px; border-radius: 22px; overflow-y: auto; overscroll-behavior: contain; animation: none; }
 #stock.closing .modal { animation: none; }
+#stock .cut { width: 100%; max-width: 560px; }
+/* 放大、縮回的途中才裁切，停好就拿掉，卡片的陰影才看得到 */
+#stock.morph .cut { overflow: hidden; border-radius: 0 0 22px 22px; }
+#stock.morph .cut-t { border-radius: 22px 22px 0 0; }
 #stock.closing .scrim { animation-duration: .3s; }
 .shead { position: sticky; top: 0; z-index: 2; margin: 0 -16px; padding: 12px 16px 6px; background: inherit; }
 .stop { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 13px; font-weight: 700; color: var(--text-2); }

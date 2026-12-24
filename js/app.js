@@ -27,7 +27,7 @@ const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FMT = { int, signed, pct, n: raw.int };        // n＝筆數，不用隱藏
 const counter = (v, fmt) => S.hide && (fmt === 'int' || fmt === 'signed') ? FMT[fmt](v) : `<span data-count="${v}" data-fmt="${fmt}">${FMT[fmt](v)}</span>`;
 
-const VERSION = '2.5.1';                    // 和 sw.js、index.html 的版本號一起改
+const VERSION = '2.5.2';                    // 和 sw.js、index.html 的版本號一起改
 const VIEWS = ['overview', 'records', 'report', 'hold', 'settings'];   // 順序＝分頁列的順序，決定換頁往哪邊滑
 const svg = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ICON = {
@@ -138,7 +138,7 @@ function render(dir = 0) {
       if (anim === 'page') countUp(m);
     }
   }
-  if (S.sel) paintStock();
+  if (S.sel) { paintStock(); const row = rowOf(S.sel); if (row && layer) row.classList.add('lifted'); }
   if (S.flashId) { const r = document.querySelectorAll(`:is(#main, #stock) [data-row="${CSS.escape(S.flashId)}"]`); if (r.length) { r.forEach(x => x.classList.add('flash')); S.flashId = null; } }
 }
 // 直接改了畫面上的一小塊之後，讓 lastHtml 跟上，下次更新才不會整頁重畫
@@ -536,7 +536,7 @@ function stockRowHtml(o, { zero, tot }, i = 0) {
 function stockBars() {
   const st = stockStats();
   if (!st.list.length) return `<div class="empty">還沒有賣出紀錄。按「＋ 新增交易」開始記，或到「設定」匯入 Excel。</div>`;
-  return st.list.map((o, i) => `<button type="button" class="sbar${S.sel === o.code ? ' lifted' : ''}" data-stock="${esc(o.code)}" aria-haspopup="dialog">${stockRowHtml(o, st, i)}</button>`).join('');
+  return st.list.map((o, i) => `<button type="button" class="sbar" data-stock="${esc(o.code)}" aria-haspopup="dialog">${stockRowHtml(o, st, i)}</button>`).join('');
 }
 function paintStock() {
   const st = stockStats(), o = st.by[S.sel];
@@ -554,33 +554,45 @@ function paintStock() {
 }
 // 點一檔股票：那一列放大成明細卡，關閉時縮回原來的位置（參考 Motion Primitives 的 Morphing Dialog）
 const rowOf = code => main.querySelector(`.sbar[data-stock="${CSS.escape(code || '')}"]`);
-let stockAnim = null;
+let stockAnim = [];
+const stopStock = () => { stockAnim.forEach(a => a.cancel()); stockAnim = []; $('#stock').classList.remove('morph'); };
 function openStock(code) {
   const row = rowOf(code), prev = rowOf(S.sel);
-  if (stockAnim) { stockAnim.cancel(); stockAnim = null; }        // 上一檔還在縮回去就點了另一檔
+  stopStock();                                                    // 上一檔還在縮回去就點了另一檔
   if (prev) prev.classList.remove('lifted');
   S.sel = code; paintStock();
   openLayer($('#stock'));
   if (!reduced()) morphStock(true);
-  if (row) { row.classList.add('lifted'); syncHtml(); }
+  if (row) row.classList.add('lifted');
 }
+// 只動 transform 和 opacity，手機才不用每一格重畫：外層裁上緣、內層裁下緣，三層一起移動，看起來就是從那一列展開
 function morphStock(open) {
-  if (stockAnim && stockAnim.playState === 'running') { stockAnim.reverse(); return stockAnim.finished; }
-  const card = $('#stock .modal'), row = rowOf(S.sel);
+  const ov = $('#stock'), card = $('#stockBody'), cut = card.parentElement, top = cut.parentElement, row = rowOf(S.sel);
+  const fade = (ms, delay) => top.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, delay, easing: 'linear', fill: 'forwards' });
+  if (!open && row) row.classList.remove('lifted');               // 原來那一列先放回去，卡片淡出時才接得起來
+  if (!open && stockAnim.length && stockAnim[0].playState === 'running') {      // 還在放大就關掉：從現在的位置倒著播
+    const left = stockAnim[0].currentTime;
+    stockAnim.forEach(a => a.reverse());
+    stockAnim.push(fade(left * 0.4, left * 0.6));
+    return stockAnim[0].finished;
+  }
   const c = card.getBoundingClientRect(), h = card.querySelector('.sbar').getBoundingClientRect(), r = row && row.getBoundingClientRect();
-  const seen = r && r.bottom > 0 && r.top < innerHeight;
-  const small = seen
-    ? { transform: `translate(${r.left + r.width / 2 - h.left - h.width / 2}px, ${r.top - h.top}px)`, clipPath: `inset(${h.top - c.top}px ${c.right - h.right}px ${c.bottom - h.bottom}px ${h.left - c.left}px round 10px)` }
-    : { transform: 'translateY(24px)', clipPath: 'inset(0px 0px 0px 0px round 22px)', opacity: 0 };
-  const full = { transform: 'none', clipPath: 'inset(0px 0px 0px 0px round 22px)', opacity: 1 };
-  stockAnim = card.animate(open ? [small, full] : [full, small], { duration: open ? 420 : 300, easing: 'cubic-bezier(.32,.72,0,1)', fill: open ? 'backwards' : 'forwards' });
-  return stockAnim.finished;
+  const ms = open ? 420 : 300;
+  const move = (el, from, to = { transform: 'none' }) => el.animate(open ? [from, to] : [to, from], { duration: ms, easing: 'cubic-bezier(.32,.72,0,1)', fill: open ? 'backwards' : 'forwards' });
+  if (r && r.bottom > 0 && r.top < innerHeight) {
+    const up = h.top - c.top, down = c.bottom - h.bottom, y = v => ({ transform: `translateY(${v}px)` });
+    stockAnim = [move(top, { transform: `translate(${r.left + r.width / 2 - h.left - h.width / 2}px, ${r.top - c.top}px)` }), move(cut, y(-up - down)), move(card, y(down))];
+    if (!open) stockAnim.push(fade(ms * 0.4, ms * 0.6));
+  } else stockAnim = [move(top, { transform: 'translateY(24px)', opacity: 0 }, { transform: 'none', opacity: 1 })];
+  ov.classList.add('morph');
+  const first = stockAnim[0];
+  if (open) first.finished.then(() => { if (stockAnim[0] === first && !ov.classList.contains('closing')) ov.classList.remove('morph'); }, () => {});
+  return first.finished;
 }
 function stockClosed() {
-  if (stockAnim) { stockAnim.cancel(); stockAnim = null; }
+  stopStock();
   const row = rowOf(S.sel); if (row) row.classList.remove('lifted');
   S.sel = null;
-  if (S.view === 'overview') syncHtml();
 }
 
 /* ---------- 交易明細 ---------- */
